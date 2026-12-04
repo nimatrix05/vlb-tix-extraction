@@ -185,6 +185,43 @@ Start with 10–20 images per batch (`batch_max_images` in config) and adjust to
 plan accepts and how accurate the answers are. Upload copies are downscaled to 2048 px; originals
 stay untouched.
 
+### 4.4b Optional: automatic analysis with Google Gemini (instead of manual upload)
+Disabled by default. Same prompt, same JSON format, same import checks as 4.4 - only the
+copy-paste step is replaced by an API call. **Before you enable it:** IT/legal must approve sending
+the images to Google (paid tier or Vertex AI - never the free tier, whose content Google may use to
+improve its products), and the approval must name automated sending if you want to skip the
+confirmation question.
+
+1. Install once: `pip install google-genai`
+2. config.json:
+```json
+"gemini_enabled": true,
+"gemini_permission_reference": "IT/legal, <name>, <date>, <ticket>",
+"gemini_model": "gemini-2.5-flash-lite"
+```
+3. API key only for the current CMD window (never in config.json or Git):
+```bat
+set GEMINI_API_KEY=<key from Google AI Studio, billing enabled>
+```
+   Or Vertex AI in an approved EU region: `"gemini_backend": "vertex"`, `"gemini_vertex_project"`,
+   `"gemini_vertex_location"`, then `gcloud auth application-default login`.
+4. Test quality first on batches that ChatGPT/Claude already did (nothing is imported):
+```bat
+python -m pipeline extract-gemini --trial --batch batch_010 --batch batch_011
+python -m pipeline compare-extractions chatgpt_results\_trial\batch_010_gemini_<time>.json
+```
+   The comparison shows how much of the reference text Gemini read and whether it agrees on
+   priority labels, bestseller, channels, POS material and media tie-in (details in `outputs\`).
+5. Real run on the remaining books:
+```bat
+python -m pipeline prepare-batch --books 10 --count 50
+python -m pipeline extract-gemini --all-prepared --dry-run      (shows images, MB, cost estimate)
+python -m pipeline extract-gemini --all-prepared                (asks "yes" once, then runs)
+```
+Each answer is saved as `chatgpt_results\batch_XXX_gemini_<time>.json` (with model and approval
+reference) and imported automatically. Images Gemini skipped are retried one by one; anything still
+missing stays in the batch and is sent again on the next run.
+
 ### 4.5 Category discovery
 **Update mode (default once a taxonomy exists):** `export-findings` builds on the latest approved
 version (or, if none, the latest imported proposal). ChatGPT gets the current categories plus the
@@ -243,6 +280,212 @@ Turns the categories into ~65 per-book features (definitions in `src\pipeline\fe
 Every run is stored as a snapshot (tables `feature_runs`, `book_features`), so re-running later shows when
 features appear or change. Sales bands are only used for the coverage columns, never as a feature.
 
+### 4.9 Evidence pipeline: extract everything from all images (one click)
+Collect once, analyse repeatedly. Every saved image is read **once** by local OCR (no paid service, nothing leaves
+the computer); everything found is kept as *observations*; features are defined later in `features/*.yaml` and
+filled from the stored observations without reading images again.
+
+```
+captures -> hashes -> ocr -> similarity -> filter -> observe -> gemini (off) -> features -> export
+```
+
+| Stage | What it does |
+|---|---|
+| captures | one record per page visit; its date is the DATE of the NOVI file (`discover-vlbtix` records them; older visits are back-filled) |
+| hashes / similarity | content hash (exact duplicates read once) and a difference hash for look-alikes; look-alikes with nearly the same OCR text reuse one extraction, all others stay separate - nothing is deleted |
+| ocr | RapidOCR (PaddleOCR models) with all text blocks, boxes and scores; Tesseract as fallback or second engine (`ocr_extra_engines`) |
+| filter | `config/image_policy.yaml` (versioned): author photos archived, covers OCR only, Bühne/Marketing/Werbemittel processed; reasons stored |
+| observe | `config/ocr_lexicon.yaml` turns OCR text into observations (priority labels, channels, POS, bestseller claims, film/series mentions, followers, events, awards, ...), marks ambiguous ones; also page sections, earlier ChatGPT/Claude findings and the colleague's data (`import-observations`, see `docs/data_contract.md`) |
+| gemini | off by default; `ambiguous_only` sends only images with open questions (who a "Bestseller" claim is about, paid ad vs. plain platform mention, film/series link, unreliable OCR); budget limit, cache, usage log |
+| features / export | `features/*.yaml` (operators, versions, NULL rules - see `features/README.md`); export `outputs\novi\novi_features_<date>.csv` (DATE, ASIN, features), evidence file, report; plus all OCR text and all observations in `outputs\evidence\` |
+
+Install once (in the activated venv): `pip install -r requirements.txt` (adds RapidOCR, PyYAML, pydantic) and
+`pip install streamlit` for the start page.
+
+```bat
+streamlit run app\streamlit_app.py                              (start page: start, pause, exports, review queue)
+python -m pipeline extract-all --ocr-workers 3                     (same without the page)
+python -m pipeline extract-all --stages features,export            (after adding/changing a feature)
+python -m pipeline discover-vlbtix --revisit-upcoming --workers 3  (weekly: new captures of unreleased titles)
+python -m pipeline extraction-status
+python -m pipeline review-queue
+python -m pipeline import-observations <colleague_file.csv>
+```
+Pause: button "Pause after current item" or create `data\STOP_EXTRACTION`; start again to continue. Raising
+`ocr_params_version`, the policy `version` or the lexicon `version` makes the matching stage run again; older
+results stay in the database.
+
+**Still to verify with real access:** Gemini answers on real images (needs Google approval + key), OCR speed on
+your PC, `--revisit-upcoming` on live pages, the colleague's real file format.
+
+### 4.9b Gemini in the evidence pipeline: set up and test
+Only after IT/legal approved sending VLB-TIX images to Google, with a **paid** (billing-enabled) key.
+```bat
+pip install "google-genai>=3.6"
+setx GEMINI_API_KEY "<key>"            (then open a NEW CMD window; never put the key in config.json, Git or chat)
+```
+config.json: `"gemini_enabled": true`, `"gemini_permission_reference": "<who approved, date, ticket>"`,
+`"gemini_mode": "ambiguous_only"`, `"gemini_spending_limit_usd": 0.25` (raise after the test).
+```bat
+python -m pipeline gemini-selftest        (ONE made-up test image, no book data: key, model, answer format, cost)
+python -m pipeline gemini-queue           (sends nothing: which images would go, estimated cost)
+python -m pipeline extract-all --limit 10 (whole workflow; Gemini answers 10 images of mixed question types)
+python -m pipeline gemini-review          (outputs\evidence\gemini_review_<date>.xlsx: answers vs OCR, image links)
+python -m pipeline extraction-status      (calls, tokens, cost)
+```
+If the self-test says the model is not available (Google offers 2.5 models only to earlier users), set
+`"gemini_model": "gemini-3.5-flash-lite"` with `"gemini_price_in_per_mtok": 0.30, "gemini_price_out_per_mtok": 2.50`.
+Gemini 3 models "think" before answering and bill those tokens as output; `"gemini_thinking_level": "low"` (or
+"minimal") makes answers cheaper and faster - compare a few answers before changing it.
+Answers are cached per image, book and model: a repeated run does not pay twice.
+
+### 4.10 Author report: authors, social platforms, ambiguous lines
+```bat
+python -m pipeline author-report --list "Weekly Book Release - 30.11.2026.xlsx" --list Book_Prediction_ASINs_Train_Test_Validation_2026-11-24.xlsx
+```
+Writes `outputs\authors_social_<date>.xlsx` from the database alone (nothing is looked up online):
+
+| Tab | Content |
+|---|---|
+| Authors | one row per author: platforms shown, username and follower count per platform (empty = no information), web check |
+| Author_Books | every book in our lists with its author, sorted by author and release date |
+| Open_Usernames | usernames that need a check (not like the name, seen only on a banner, other accounts in the bio, platform without readable username, possible misread) with book, section, text around it, profile and image links |
+| Notes | how it was made, counts, rules |
+
+`--all-tabs` adds the older tabs Web_Check and Ambiguous_Lines.
+
+Gemini follow-up for the open username cases (only after the approval, same key and settings as 4.9b):
+```bat
+python -m pipeline gemini-usernames --dry-run        (how many images, estimated cost; sends nothing)
+python -m pipeline gemini-usernames                  (asks before sending; pause with data\STOP_EXTRACTION)
+python -m pipeline author-report --list ... --list ...   (refresh: usernames Gemini read fill empty cells)
+```
+It sends only the images behind open cases (not logo-only images) and asks which accounts are shown, on which
+platform, whose they are (from the text on the image, never from a face) and the follower count shown. Answers are
+stored as observations (`social_account`, method `gemini`, version `<model>|usr-v1`); in the report they fill empty
+username/follower cells ("Read by Gemini") and every open case gets a Status and Gemini's answer.
+
+Platforms come from the VLB-TIX section names ("Instagram 252K Follower*innen"), the OCR of the profile screenshots
+and `config/social_logo_labels.yaml` (logo-only images labelled by hand, keyed by content hash). `--list` is optional
+and only fills missing titles/authors. Run it again after OCR has read more images.
+
+### 4.11 Test the whole workflow for one book (`test-book`)
+From a book name to the extracted evidence, for ONE book, in a separate test folder:
+
+```bat
+python -m pipeline test-book "Die Mitternachtsbibliothek" --author "Matt Haig"
+python -m pipeline test-book "Mitternachtsbibliothek Haig" --gemini-mode ambiguous_only
+python -m pipeline test-book --isbn <EAN>                           (skip the title search)
+```
+
+| Step | What happens |
+|---|---|
+| 1 Title search | VLB-TIX "Produkte finden" with your words (current titles, then backlist) in the logged-in profile; prints a numbered list (EAN, title, author, publisher, date) |
+| 2 Pick | you type the number (Enter = 1, `q` = cancel); `--pick N` takes hit N without asking |
+| 3 VLB-TIX page + images | the normal `discover-vlbtix` for that EAN: product page, sections, related products, images |
+| 4 Extraction | all `extract-all` stages: captures, hashes, OCR, similarity, filter, OCR rules (open questions), Gemini, features, export |
+| Report | `outputs\test_runs\<stamp>_<EAN>\test_book_<EAN>_<stamp>.xlsx` |
+
+Report tabs: Summary, Steps, Images (filter decision, OCR words, open questions, sent to Gemini?), OCR_Text,
+OCR_Findings, Gemini_Answers, Open_Questions (each OCR question with Gemini's answer or why it stayed open), Features.
+
+* **Separate test folder**: own database and images in `data\test_runs\<stamp>_<EAN>\`, files in
+  `outputs\test_runs\<stamp>_<EAN>\`. The main database, images and NOVI exports are not changed, and nothing is
+  reused from earlier runs, so OCR and Gemini really run again (one book: about 1-2 cents).
+* **Gemini**: `--gemini-mode` overrides `gemini_mode` for this run only. `ambiguous_only` sends only images where
+  OCR left a question open; `all_relevant` (as in the main run) also sends marketing images without a question.
+  Both show the open questions to Gemini. It asks before sending (`--gemini-confirmed` skips the question);
+  `off` = OCR only.
+* **Same gates** as the normal commands: VLB-TIX permission + manual login (`vlbtix-login` if the session expired),
+  Gemini approval + key in `GEMINI_API_KEY`.
+* The NOVI file in the test folder stays empty when the book has no ASIN (a title search gives none); the Features
+  tab shows the values. Features appear only once definitions exist in `features\`.
+* Delete a test folder when you no longer need it (`data\test_runs\...` holds licensed images; git-ignored).
+
+### 4.12 Shared fact store: send facts to the team database (`push-observations`)
+The Bild and Text workflows store their facts in one shared PostgreSQL database behind a REST API
+(`services/featurestore/`, hosted with Docker; see its README). Every fact is stored under a **snapshot** = one book
+(ISBN-13 + ASIN) on one DATE (the capture date). New info later never overwrites anything:
+
+| New info | Lands on | Later for features |
+|---|---|---|
+| a new capture of the book | a new snapshot (new DATE) | a new feature row for that DATE |
+| re-extraction of stored images (new word list, new Gemini prompt) | the ORIGINAL snapshot date | old DATE rows can be recomputed |
+| Text workflow facts | the Text workflow's own snapshot | both workflows' facts visible by a DATE are used |
+
+Setup once (`config.json`) and the token from your teammate as an environment variable:
+```bat
+"feature_store_url": "http://<teammate-pc>:8000",
+"feature_store_allow_http": true,           (pilot inside the company network only)
+"feature_store_auto_push": true             (push at the end of every extract-all and gemini-usernames)
+
+setx FEATURE_STORE_TOKEN "fs_..."            (then open a new CMD window)
+```
+Run:
+```bat
+python -m pipeline push-observations --dry-run      (counts what would be sent; sends nothing)
+python -m pipeline push-observations                (books, facts, coverage; only what is new)
+python -m pipeline push-observations --to-file      (JSONL files in outputs\store_push instead of sending)
+```
+* Sent: OCR rule facts, page facts and Gemini facts, each in its newest version per image (older word lists or test
+  prompts stay home), plus per capture which sections were read completely (coverage). Process markers
+  (`ocr_word_count`, `gemini_no_findings` …) and the earlier ChatGPT/Claude facts are not sent.
+* With `feature_store_auto_push`, `extract-all` ends with a `push` stage, so you don't run it yourself. If the store
+  can't be reached, the extraction still finishes; the facts stay queued and go out with the next run
+  (`extract-all --stages push` sends them right away). `test-book` runs are never pushed.
+* By hand it sends only new rows, so it can run any time. Rows the store rejects are listed in
+  `outputs\store_push_rejected_<date>.csv` and sent again with `--retry-rejected`.
+* Images, OCR text and Gemini answers never leave your PC.
+
+**Test locally first (no server, no Docker).** Start a private store on your own PC and send your real facts to it:
+```bat
+pip install -r services\featurestore\requirements-local.txt     (once)
+
+window A:  cd services\featurestore
+           python -m featurestore serve-local                   (prints the bild-local token once; Ctrl+C stops it)
+
+window B:  set FEATURE_STORE_TOKEN=fs_...bild-local token...
+           python -m pipeline push-observations --url http://127.0.0.1:8000
+```
+Then open `http://127.0.0.1:8000/docs`, click **Authorize**, paste the token and try
+`GET /v1/books/{isbn or asin}/evidence`. `--url` only changes the address for that run; facts sent to the local store
+still count as unsent for the shared server. After `serve-local --reset` (empty store) send everything again with
+`push-observations --url http://127.0.0.1:8000 --resend-all`. Details: `services/featurestore/README.md`, "Local test mode".
+
+What is sent (changes 04.12.2026):
+* Word list `lex-v3`: also Google/search ads (`search_ads`; "Google" alone = open question), Pinterest, community
+  marketing, content specials / landing pages / book-club material (`content_marketing`), Stapelkreuz, Buchmesse,
+  live events. Older word-list versions stay home.
+* Page facts `pages-v2`: the name of a preview/magazine or of another product is no longer stored as a page section;
+  instead every preview or trade magazine the book is listed in is a fact `preview_listing` (e.g. "KUDU 21. Ausgabe -
+  Herbst 2026") with the preview's own date as `available_at`. It is only stored under a visit of the same day, so it
+  is never dated back to an earlier visit.
+* Gemini facts now carry the image URL and the image's download time, like the OCR facts.
+* A title that is page link text (e.g. "Zum Premium-Zugang") is never sent.
+
+### 4.13 One book into the database (`run-book`)
+Start the workflow with ONE book: give its ASIN, ISBN or title, and it visits VLB-TIX, saves the book's images,
+extracts the facts (OCR, word rules, Gemini) and stores them in the fact store - in your main database, not in a
+test folder. A readable summary is printed and saved in `outputs\run_book\`.
+```bat
+python -m pipeline run-book --asin 3498007122                 (ASIN of a printed book = its ISBN-10)
+python -m pipeline run-book --isbn 9783498007126
+python -m pipeline run-book "Euch" --author Fallwickl         (title search; you pick the right edition)
+python -m pipeline run-book --asin 3498007122 --url http://127.0.0.1:8000   (local test store)
+```
+| Step | What happens |
+|---|---|
+| book | ASIN/ISBN checked; the book is added to your list if new; empty title/author/publisher/release date are filled from the VLB-TIX result card (nothing is overwritten). An e-book ASIN (B0...) works only if it is already on your list. |
+| visit | product page + images = a new snapshot (DATE) in the store. Already visited today -> that visit is reused (`--force-visit` for another one); `--no-visit` uses the images saved earlier. |
+| extract | OCR and Gemini run **only for this book's images**; other books' open images are left alone. Gemini asks before sending (skip with `--gemini-confirmed`); `--gemini-mode off` for OCR only. |
+| store | sends this book's new facts + coverage (and anything else still queued). The store address and `FEATURE_STORE_TOKEN` are checked **before** anything is scraped; `--no-push` only scrapes and extracts. If the store is down, the facts stay queued. |
+
+The summary also lists the previews / trade magazines the book is in, with their dates. A wrong title written on
+04.12.2026 ("Zum Premium-Zugang", a link on the VLB-TIX result card) is replaced the next time you run the book.
+The summary says whether the visit was before or after the release date: after release, stickers such as
+"SPIEGEL Bestseller" can be results of sales and must not become pre-release features.
+Stops cleanly with `NEEDS_LOGIN` when the VLB-TIX session has expired (run `vlbtix-login` yourself).
+
 ### 4.7 Outputs (`outputs\`)
 Human-facing tables are written as formatted **Excel (.xlsx)** files; the matching `.csv` files use
 `;` as separator so German Excel opens them in columns (set `"csv_delimiter": ","` in `config.json`
@@ -274,6 +517,7 @@ python -m pipeline collect --limit 20 [--concurrency 2] [--dry-run]
 python -m pipeline retry-failed [--include-rejected]
 python -m pipeline vlbtix-login [--url https://...]        (optional, disabled by default)
 python -m pipeline discover-vlbtix [--limit 20] [--isbn EAN] [--dry-run] [--debug] [--retry-not-found] [--refresh]
+python -m pipeline discover-vlbtix --isbn-file <eans.txt> [--workers 3] [--limit N]
 python -m pipeline collection-report
 python -m pipeline relations-report
 python -m pipeline remove-demo-books
@@ -287,6 +531,11 @@ python -m pipeline sample-report
 python -m pipeline discover-vlbtix --sample
 python -m pipeline release-batch batch_001
 python -m pipeline import-results chatgpt_results\batch_001.json [--batch batch_001] [--correction]
+python -m pipeline push-observations [--dry-run] [--to-file] [--limit N] [--retry-rejected] [--url http://127.0.0.1:8000] [--resend-all]
+python -m pipeline run-book (--asin ASIN | --isbn EAN | "<title>" [--author NAME] [--pick N]) [--force-visit | --no-visit] [--gemini-mode ...] [--gemini-confirmed] [--no-push] [--url URL]
+python -m pipeline test-book "<title>" [--author NAME] [--isbn EAN] [--pick N] [--gemini-mode off|ambiguous_only|all_relevant] [--gemini-confirmed] [--debug]
+python -m pipeline extract-gemini (--batch batch_001 | --all-prepared) [--limit N] [--dry-run] [--trial] [--yes]   (optional, disabled by default)
+python -m pipeline compare-extractions chatgpt_results\_trial\<file>.json
 python -m pipeline export-findings
 python -m pipeline import-taxonomy outputs\proposed_taxonomy.json
 python -m pipeline apply-review outputs\category_review.csv [--approve-pending]
@@ -375,6 +624,25 @@ If the session expires (login page or password field detected) or an access-deni
 appears, collection **stops** and tells you to run `vlbtix-login` again. It never fills login
 forms, bypasses MFA/CAPTCHAs, or retries around blocks. Pages are visited at most every 3 s.
 
+**Parallel collection (faster):** `--workers 3` runs 3 workers at the same time (2-4 allowed,
+`vlbtix_max_workers`). You still log in once yourself (`vlbtix-login`). The run opens your profile in
+ONE headless browser and first checks that the session is still valid (otherwise it stops before any
+book: run `vlbtix-login`). Each worker gets its own tab in that browser, so all share one login session
+and a session the website refreshes is kept in your profile. The tabs are reached through a local
+DevTools port on 127.0.0.1 that exists only during the run. Each worker keeps the 3 s pause between
+pages and the same stop rules: if one worker meets an expired session, an access-denied or a CAPTCHA
+page, all workers stop after their current book - nothing is bypassed - and "not found" results from
+the 10 minutes before such a stop are reset so they are checked again. Ctrl+C stops all workers cleanly.
+Progress (books, found, images, minutes left) is printed every minute; worker logs are in
+`logs\vlbtix_parallel_<time>\`. Re-running the same command continues with the books not done.
+```bat
+python -m pipeline discover-vlbtix --isbn-file outputs\remaining_eans_2026-11-26.txt --workers 3
+```
+`--isbn-file` takes one EAN per line; books already checked are skipped. `--dry-run` works only
+without `--workers`.
+Bulk runs refuse to start while `vlbtix_permission_reference` still says "testing" or "pending":
+enter the confirmed approval that covers the books first.
+
 The profile folder contains session cookies — treat it like a password. It is git-ignored; do not
 copy or share it. Delete it with `python -m pipeline vlbtix-logout` when the project ends.
 Override the location with `set VLBTIX_PROFILE_DIR=C:\secure\vlbtix_profile`.
@@ -429,6 +697,8 @@ vlb.tix\
   prompts\             image_extraction.txt, category_discovery.txt, category_reconciliation.txt
   input\               books.csv, image_urls.csv (templates)
   data\                pipeline.db, images\<ISBN>\..., image_manifest.csv   (git-ignored)
+  data\test_runs\      one folder per test-book run (own database + images) (git-ignored)
+  services\featurestore\  shared fact store: REST API + PostgreSQL (Docker), see its README
   batches\             batch_001\ ...                                       (git-ignored)
   chatgpt_results\     your saved JSON + _archive\ + _reports\              (git-ignored)
   outputs\             final files                                          (git-ignored)

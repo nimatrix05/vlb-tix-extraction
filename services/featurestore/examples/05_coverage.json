@@ -1,0 +1,45 @@
+{
+  "coverage": [
+    {
+      "producer": "bild",
+      "isbn13": "9783426521250",
+      "snapshot_date": "2026-12-04",
+      "sections": {
+        "Bühne": "complete",
+        "Cover & Inhalt": "complete",
+        "Marketing": "complete"
+      },
+      "items_total": 5,
+      "items_read": 5,
+      "gemini_mode": "ambiguous_only",
+      "versions": {
+        "ocr": "ocr-v1",
+        "lexicon": "lex-v2",
+        "filter": "policy-v2",
+        "prompt": "obs-v3",
+        "gemini_images": "3"
+      }
+    },
+    {
+      "producer": "bild",
+      "isbn13": "9783498007126",
+      "snapshot_date": "2026-11-26",
+      "sections": {
+        "Bühne": "complete",
+        "Cover & Inhalt": "complete",
+        "Follower*innen Instagram": "complete",
+        "Marketing": "complete"
+      },
+      "items_total": 4,
+      "items_read": 4,
+      "gemini_mode": "all_relevant",
+      "versions": {
+        "ocr": "ocr-v1",
+        "lexicon": "lex-v2",
+        "filter": "policy-v2",
+        "prompt": "obs-v3",
+        "gemini_images": "4"
+      }
+    }
+  ]
+}

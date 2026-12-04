@@ -1,0 +1,106 @@
+# What the OCR step writes down as observations. Observations are evidence, not features:
+# features are defined separately (features/*.yaml) and built from these.
+# Matching: text is lower-cased, umlauts folded (ä->a, ß->ss) and spaces/punctuation removed, so
+# "Online-Werbung", "Online Werbung" and "OnlineWerbung" all match "onlinewerbung". Patterns are regular
+# expressions on that squashed text. Add attributes/values freely; raise `version` when you change patterns.
+version: lex-v3        # v3 (04.12.2026): Google/search ads, Pinterest, community marketing, content/book-club
+                        # material, Stapelkreuz, Buchmesse, live events
+
+attributes:
+  publisher_priority_label:
+    values:
+      spitzentitel: ["spitzentitel"]
+      schwerpunkttitel: ["schwerpunkttitel"]
+      toptitel: ["toptitel", "leadtitel"]
+      empfehlungstitel: ["empfehlungstitel"]      # Heyne/Knaur label; counts as a priority level (decided 01.12.2026)
+
+  advertising_channel:              # explicit advertising wording only
+    values:
+      paid_social_online: ["(instagram|facebook|tiktok|meta|socialmedia|online|digital|youtube|pinterest)(ads?|anzeigen?|werbung|werbekampagne|kampagne|adkampagne|spots?)",
+                           "socialads?", "paidsocial", "performancemarketing", "onlinemarketing"]
+      influencer: ["influencer", "bookfluencer", "bloggeraktion", "bloggerkampagne"]
+      print: ["printanzeigen?", "printkampagne", "anzeigenkampagne", "printwerbung", "anzeigenin"]
+      out_of_home: ["plakatkampagne", "aussenwerbung", "citylight", "grossflachenplakat", "oohkampagne", "dooh"]
+      radio_podcast: ["radiospots?", "radiowerbung", "radiokampagne", "podcastwerbung", "podcastspots?", "audiospots?"]
+      reader_platform: ["netgalley", "vorablesen", "lovelybooks", "leserunde", "leseexemplaraktion"]
+      newsletter: ["newsletter"]
+      search_ads: ["google(ads?|adwords|search|suche|display|pmax|kampagne|werbung|anzeigen?)",
+                   "suchmaschinenwerbung", "suchmaschinenmarketing"]
+      community: ["communitymarketing", "communitykampagne", "buchcommunity", "lesecommunity"]
+
+  social_platform_mention:          # platform named without advertising wording -> ambiguous
+    ambiguity: paid_or_generic
+    values:
+      instagram: ["instagram", "bookstagram"]
+      tiktok: ["tiktok", "booktok"]
+      facebook: ["facebook"]
+      youtube: ["youtube"]
+      pinterest: ["pinterest"]
+      google: ["google(?!ads?|adwords|search|suche|display|pmax|kampagne|werbung|anzeigen?|books|play|maps)"]
+                                    # 'Google' alone in a marketing plan: ads or not? (open question)
+
+  pos_material:
+    values:
+      plakat: ["plakat(?!kampagne)", "poster"]
+      aufsteller: ["aufsteller", "thekendisplay", "bodendisplay"]
+      tower: ["tower"]
+      paket: ["aktionspaket", "buchpaket", "dekopaket", "spitzentitelpaket", "vorbestellpaket"]
+      postkarte: ["postkarten?"]
+      lesezeichen: ["lesezeichen"]
+      stapelkreuz: ["stapelkreuz"]
+
+  bestseller_claim:                 # who is meant (this book, author, earlier book, comparison) is unclear
+    ambiguity: reference_level
+    reference_hints:
+      author: ["bestsellerautor", "erfolgsautor"]
+    values:
+      spiegel: ["spiegelbestseller"]
+      new_york_times: ["newyorktimes", "nytimes"]
+      bestseller: ["bestseller"]
+
+  media_tie_in_mention:
+    ambiguity: reference_level
+    values:
+      film: ["zumfilm", "verfilmung", "kinofilm", "imkino", "kinostart"]
+      series: ["zurserie", "tvserie", "netflix", "primevideo", "disney", "streamingserie"]
+      game: ["zumspiel", "videospiel"]
+      podcast: ["podcast(?!werbung|spots?|kampagne)"]
+      radio: ["radio(?!werbung|spots?|kampagne)"]
+
+  reading_copy:
+    values:
+      leseexemplar: ["leseexemplar", "vorabexemplar", "readingcopy"]
+
+  event_mention:
+    values:
+      lesung: ["lesung", "lesereise", "lesetour", "buchtour", "buchpremiere", "signierstunde"]
+      buchmesse: ["buchmesse"]
+      live_event: ["liveevents?", "liveauftritt", "livetalk"]
+
+  giveaway:
+    values:
+      gewinnspiel: ["gewinnspiel", "verlosung", "giveaway"]
+
+  award_mention:
+    values:
+      award: ["preistrager", "ausgezeichnet", "nominiert", "shortlist", "longlist", "buchpreis", "award"]
+
+  comparison_title:
+    ambiguity: reference_level
+    values:
+      fans_of: ["furfansvon", "furleserinnenvon", "furleservon", "furalledie"]
+
+  series_info:
+    values:
+      volume: ["band\\d{1,2}(?!\\d)", "teil\\d{1,2}(?!\\d)"]
+      follow_up: ["folgeband", "fortsetzung", "erfolgsserie", "derneuefall"]
+
+  content_marketing:                # material the publisher makes for readers / book clubs
+    values:
+      book_club_material: ["buchclubmaterial", "buchclub", "lesekreismaterial", "lesekreis", "leseleitfaden",
+                           "readinggroup"]
+      content_special: ["contentspecial", "landingpage", "microsite"]
+
+  campaign_mention:
+    values:
+      campaign: ["marketingkampagne", "werbekampagne", "kampagne"]

@@ -1,0 +1,20 @@
+{
+  "observations": [
+    {
+      "producer": "text",
+      "asin": "3426521253",
+      "source_type": "vlbtix_page_text",
+      "source_id": "snap_2026-12-05_3426521253",
+      "section": "Bibliografie",
+      "snapshot_date": "2026-12-05",
+      "collected_at": "2026-12-05T08:00:00Z",
+      "attribute": "reading_motive_main",
+      "value": "Spannung",
+      "evidence_text": "Haupt-Lesemotiv: Spannung (EXAMPLE)",
+      "reference_level": "current_book",
+      "method": "page_parser",
+      "method_version": "pp-v2",
+      "schema_version": "obs-contract-v2"
+    }
+  ]
+}

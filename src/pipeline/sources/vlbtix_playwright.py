@@ -72,17 +72,19 @@ _JS_COLLECT = """
   };
   // the top-level page section an element sits in (e.g. 'Referenztitel', 'Enthalten in Specials')
   const tops = headings.filter(h => topLevel.some(n => lc(h.innerText).startsWith(lc(n))));
-  const topOf = el => {
-    let best = '';
-    for (const h of tops) if (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) best = lc(h.innerText);
+  const topEl = el => {
+    let best = null;
+    for (const h of tops) if (h.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) best = h;
     return best;
   };
+  const topOf = el => { const h = topEl(el); return h ? lc(h.innerText) : ''; };
+  const topName = el => { const h = el ? topEl(el) : null; return h ? (h.innerText || '').trim().slice(0, 60) : ''; };
   const inRelation = el => { const t = topOf(el); return !!t && relationSections.some(n => t.startsWith(lc(n))); };
   const out = [];
   const add = (url, el) => { if (url && !url.startsWith('data:')) out.push({
       url, alt: (el && el.alt) || '', w: (el && el.naturalWidth) || 0, h: (el && el.naturalHeight) || 0,
       section: el ? sectionOf(el) : 'meta', other: el ? otherProduct(el) : false,
-      related_section: el ? inRelation(el) : false }); };
+      related_section: el ? inRelation(el) : false, top: topName(el) }); };
   document.querySelectorAll('img').forEach(i => {
     add(i.currentSrc, i); add(i.getAttribute('src'), i);
     (i.getAttribute('srcset') || '').split(',').forEach(p => { const u = p.trim().split(' ')[0]; add(u, i); });
@@ -269,7 +271,13 @@ def product_url(settings: Settings, isbn13: str, source_ref: str | None) -> str 
 
 _AVAIL_WORDS = ("lieferbar", "erschienen", "vergriffen", "angekündigt", "in vorbereitung", "print on demand")
 _SKIP_LINES = ("position ", "empfehlungstitel", "alternativvorschlag", "notizen", "marketing", "reinlesen", "mehr",
-               "ähnliches produkt", "ähnliche produkte", "produkt derselben reihe", "produkte derselben reihe")
+               "ähnliches produkt", "ähnliche produkte", "produkt derselben reihe", "produkte derselben reihe",
+               "zum premium", "premium-zugang")          # 'Zum Premium-Zugang' link on cards (seen 04.12.2026)
+
+
+def looks_like_ui_text(text: str | None) -> bool:
+    """True for button/link words of the VLB-TIX page that must never be taken as a book title."""
+    return bool(text) and text.strip().lower().startswith(_SKIP_LINES)
 
 
 def parse_product_card(text: str, isbn: str | None) -> dict:
@@ -284,7 +292,9 @@ def parse_product_card(text: str, isbn: str | None) -> dict:
             if m:
                 return m.group(1).strip()
         return None
-    title = next((l for l in lines if not l.lower().startswith(_SKIP_LINES) and not re.search(r"\d{3}-\d", l)
+    von_at = next((i for i, l in enumerate(lines) if l.startswith("von ")), None)
+    head = lines[:von_at] if von_at is not None else lines    # the title comes before 'von <author>'
+    title = next((l for l in head if not l.lower().startswith(_SKIP_LINES) and not re.search(r"\d{3}-\d", l)
                   and not l.startswith(("von ", "EUR", "ET:"))), None)
     author = first(r"^von\s+(.+)$")
     if author:  # 'Robert Rath, übersetzt von Birgit Hausmayer' -> 'Robert Rath'
@@ -446,6 +456,90 @@ _JS_RELATIONS = """
 """
 
 
+# Title search ('Produkte finden' with words instead of an EAN): one result card = the OUTERMOST box that still
+# shows exactly one EAN and little text (a result list holds several EANs, so the list itself never qualifies).
+_JS_HAS_ANY_EAN = """
+() => /97[89]\\d{10}/.test((document.body ? document.body.innerText : '').replace(/[\\s\\-\\u2010\\u2011\\u2013]/g, ''))
+"""
+
+_JS_SEARCH_CARDS = """
+(maxLen) => {
+  const norm = s => (s || '').replace(/[\\s\\-\\u2010\\u2011\\u2013]/g, '').toUpperCase();
+  const eans = el => Array.from(new Set((norm(el.innerText).match(/97[89]\\d{10}/g) || [])));
+  const out = [], seen = new Set();
+  for (const el of document.querySelectorAll('body *')) {
+    const t = (el.innerText || '').trim();
+    if (!t || t.length > maxLen) continue;
+    const e = eans(el);
+    if (e.length !== 1 || seen.has(e[0])) continue;
+    const p = el.parentElement;
+    if (p && p !== document.body && (p.innerText || '').trim().length <= maxLen && eans(p).length === 1) continue;
+    seen.add(e[0]);
+    const a = el.querySelector('a[href]') || (el.closest ? el.closest('a[href]') : null);
+    out.push({ ean: e[0], text: t, href: a ? a.href : '' });
+  }
+  return out;
+}
+"""
+
+
+# Labels VLB-TIX shows above the title of a result card (seen Dec 2026: "Position 2 / Bestseller / Der Nachbar")
+_CARD_BADGES = ("bestseller", "aktion", "neu", "neuheit", "spitzentitel", "topseller", "schwerpunkttitel",
+                "empfehlungstitel", "highlight", "leseexemplar")
+_FORMS = (("hörspiel", "Hörspiel"), ("hörbuch", "Hörbuch"), ("audio", "Audio"), ("e-book", "E-Book"),
+          ("ebook", "E-Book"), ("taschenbuch", "Taschenbuch"), ("hardcover", "Hardcover"), ("gebunden", "Hardcover"),
+          ("paperback", "Paperback"), ("klappenbroschur", "Paperback"), ("softcover", "Softcover"),
+          ("kartoniert", "Softcover"), ("kalender", "Kalender"), ("spiel", "Spiel"))
+
+
+def search_hit(card: dict, backlist: bool = False) -> dict:
+    """One title-search result card -> the fields shown to the user (EAN is always taken from the card).
+    Card text: Position N / [badge] / title / [subtitle] / von author[, gelesen von ..] / publisher / form /
+    [Marketing] [Werbemittel] / EUR / ET / [AT] / EAN / availability."""
+    text = card.get("text") or ""
+    lines = [l.strip() for l in text.splitlines() if l.strip() and not re.fullmatch(r"Position\s*\d+", l.strip())]
+    badges = []
+    while lines and lines[0].lower() in _CARD_BADGES:
+        badges.append(lines.pop(0))
+    c = parse_product_card("\n".join(lines), card.get("ean"))
+    author = c.get("author")
+    if author:   # 'Sebastian Fitzek, gelesen von Simon Jäger' -> 'Sebastian Fitzek'
+        author = re.split(r",?\s*(?:gelesen|gesprochen|übersetzt|herausgegeben|illustriert) von\s", author)[0].strip()
+    publisher = c.get("publisher")
+    title = c.get("title")
+    if not publisher and title in lines:      # cards without 'von' (packages): the line after the title
+        nxt = lines[lines.index(title) + 1] if lines.index(title) + 1 < len(lines) else ""
+        if nxt and not re.search(r"\d{3}-\d|^EUR|^ET:|^AT:|\d+\s+Produkte?|^Notizen|^Marketing|^Werbemittel", nxt):
+            publisher = nxt
+    form = None
+    for l in lines:   # the product-form line: 'TaschenbuchText368 Seiten', 'Audio-DiscMP3Hörbuch1 Disc8 Stunden'
+        ll = l.lower()
+        if l == title or not (any(ll.startswith(k) for k, _ in _FORMS) or
+                              re.search(r"\d\s*(seiten|disc|stunden|minuten|produkte)", ll)):
+            continue
+        form = next((label for key, label in _FORMS if key in ll), None)
+        if re.search(r"aktion\s*\d+\s*produkte?", ll):
+            form = "Aktionspaket"
+        if form:
+            break
+    if "paket" in (title or "").lower():
+        form = "Aktionspaket"
+    date = c.get("release_date") or next(iter(re.findall(r"\b\d{2}\.\d{2}\.\d{4}\b", text)), None)
+    return {"ean": card.get("ean"), "title": title, "author": author, "publisher": publisher, "form": form,
+            "format": c.get("format"), "badges": badges,
+            "marketing": any(l in ("Marketing", "Werbemittel") for l in lines),
+            "release_date": date, "availability": c.get("availability"), "backlist": backlist, "text": text[:600]}
+
+
+def page_section(img: dict) -> str:
+    """The page section an image was seen in. For a preview or another product the nearest heading is THAT item's
+    name ('BUCHSZENE Ausgabe 4/2026', another book's title), so the top-level heading above it is used instead."""
+    name = img.get("section") or ""
+    if img.get("other") or img.get("related_section"):
+        name = img.get("top") or ""
+    return name.split(":")[0].strip()
+
+
 class _Stop(Exception):
     """Login expired or access restricted: stop the whole run."""
 
@@ -527,6 +621,32 @@ class VlbTixPlaywrightSource:
                 raise _Stop("VLB-TIX session expired - collection stopped. Re-authenticate: python -m pipeline vlbtix-login")
             return not self._is_search(page.url)
         return False
+
+    def search_titles(self, page, query: str, max_hits: int = 15, max_card_len: int = 1200) -> list[dict]:
+        """Search VLB-TIX by words (title, author) - current titles first, then the backlist.
+        Returns result cards (EAN, title, author, publisher, date); opens no product page, saves nothing."""
+        t = self.s.vlbtix_search_url_template
+        if "{qp}" not in t:
+            raise RuntimeError("title search needs vlbtix_search_url_template with {qp} in config.json "
+                               "(the VLB-TIX 'Produkte finden' address)")
+        for backlist in (False, True):
+            url = t.replace("{qp}", vlbtix_qp(query, backlist=backlist))
+            check_url(url, self.s.vlbtix_allowed_page_domains, self.s.allow_http)
+            self._goto(page, url)
+            try:
+                page.wait_for_function(_JS_HAS_ANY_EAN, timeout=15000)
+            except Exception:
+                self._debug(page, "search", "no_hits_backlist" if backlist else "no_hits")
+                if looks_like_login_page(page.url, page.content() or ""):
+                    raise _Stop("VLB-TIX session expired or not logged in. Re-authenticate: python -m pipeline vlbtix-login")
+                time.sleep(max(self.s.min_request_interval_s, self.s.vlbtix_page_interval_s))
+                continue
+            page.wait_for_timeout(1000)                 # let the rest of the list render
+            self._debug(page, "search", "hits_backlist" if backlist else "hits")
+            hits = [search_hit(c, backlist) for c in page.evaluate(_JS_SEARCH_CARDS, max_card_len)]
+            if hits:
+                return hits[:max_hits]
+        return []
 
     def _load_full_page(self, page, max_wait_s: float = 12.0) -> None:
         """Related sections, previews and some images load only when scrolled into view."""
@@ -693,7 +813,10 @@ class VlbTixPlaywrightSource:
         from ..collector import _tmp_dir, ingest_file
         from ..storage import LocalStorage
         ensure_enabled(self.s)
-        if not profile_dir(self.s).exists():
+        cdp = os.environ.get("PIPELINE_CDP_ENDPOINT", "")   # parallel run: share the coordinator's browser
+        if cdp and not cdp.startswith("http://127.0.0.1:"):
+            raise RuntimeError("PIPELINE_CDP_ENDPOINT must point to the local coordinator browser")
+        if not cdp and not profile_dir(self.s).exists():
             log.info("No VLB-TIX profile yet - opening a visible browser for manual login (first run).")
             interactive_login(self.s, wait_for_user=self.wait_for_user)
         sync_playwright = _import_playwright()
@@ -722,12 +845,28 @@ class VlbTixPlaywrightSource:
         hosts_seen: dict[str, int] = {}
         storage = LocalStorage(self.s.path(self.s.images_dir))
         self.tmp_dir = _tmp_dir(self.s)
+        worker = os.environ.get("PIPELINE_WORKER_ID", "")
+        if worker.isdigit():                      # parallel run: own temp folder per worker
+            self.tmp_dir = self.tmp_dir / f"w{worker}"
+            self.tmp_dir.mkdir(parents=True, exist_ok=True)
+            for stale in self.tmp_dir.glob("*.part"):
+                stale.unlink(missing_ok=True)
+        stop_file = os.environ.get("PIPELINE_STOP_FILE")
+        conn.execute("PRAGMA busy_timeout = 120000")   # other workers may be writing at the same moment
         with sync_playwright() as p:
-            ctx = _open_context(p, self.s, headless=True)
-            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            if cdp:   # same browser, same login session as the other workers (one shared cookie jar)
+                ctx = p.chromium.connect_over_cdp(cdp).contexts[0]
+                page = ctx.new_page()
+            else:
+                ctx = _open_context(p, self.s, headless=True)
+                page = ctx.pages[0] if ctx.pages else ctx.new_page()
             try:
                 for i, r in enumerate(rows, 1):
                     isbn = r["isbn13"]
+                    if stop_file and os.path.exists(stop_file):
+                        rep["stopped_reason"] = "stopped by the coordinator (another worker stopped, or Ctrl+C)"
+                        log.warning(rep["stopped_reason"])
+                        break
                     try:
                         product_page = self._locate(page, isbn, r["urls"], rep)
                     except _Stop as e:
@@ -735,6 +874,15 @@ class VlbTixPlaywrightSource:
                         log.error(rep["stopped_reason"])
                         break
                     if not product_page:
+                        try:   # single-page app may have moved to the login page only after loading
+                            logged_out = looks_like_login_page(page.url, page.content() or "")
+                        except Exception:
+                            logged_out = False
+                        if logged_out:
+                            rep["stopped_reason"] = ("VLB-TIX session expired or not logged in - collection stopped. "
+                                                     "Re-authenticate manually: python -m pipeline vlbtix-login")
+                            log.error(rep["stopped_reason"])
+                            break     # do NOT record 'not found' for a book we could not really search
                         rep["not_found"].append(isbn)  # never take images from a page we can't tie to the EAN
                         log.warning("%s: not found in VLB-TIX (or page does not show this ISBN) - skipped", isbn)
                         if not dry_run:
@@ -748,11 +896,12 @@ class VlbTixPlaywrightSource:
                             self._save_relations(conn, page, isbn, rep, dry_run)
                         except Exception as e:  # never lose the images because of the extra data
                             log.warning("%s: related products not read (%s)", isbn, type(e).__name__)
-                    candidates, seen_keys = [], set()
+                    candidates, seen_keys, page_sections = [], set(), set()
                     for img in page.evaluate(_JS_COLLECT, [[isbn, isbn13_to_10(isbn) or ""],
                                                            self.s.vlbtix_page_sections,
                                                            self.s.vlbtix_relation_sections]):
                         u = urljoin(page.url, img["url"])
+                        page_sections.add(page_section(img))
                         key = redact_url(u)               # same image, different token -> one entry
                         if key in seen_keys:
                             continue
@@ -784,7 +933,8 @@ class VlbTixPlaywrightSource:
                             candidates.append((u, key, img, entry))
                     if dry_run:
                         continue
-                    saved = failed = 0
+                    saved = failed = new_files = 0
+                    seen_sources: list[int] = []        # images on the page during this visit -> capture
                     try:
                         for u, key, img, entry in candidates:
                             ts = now()
@@ -796,6 +946,8 @@ class VlbTixPlaywrightSource:
                                  f"{self.s.vlbtix_permission_reference}", ts, ts))
                             src = conn.execute("SELECT * FROM image_sources WHERE isbn13=? AND url=?",
                                                (isbn, key)).fetchone()
+                            conn.commit()   # release the write lock before the (slow) download
+                            seen_sources.append(src["source_id"])
                             if src["status"] in ("downloaded", "duplicate"):
                                 entry["result"] = "already saved"
                                 saved += 1
@@ -808,6 +960,7 @@ class VlbTixPlaywrightSource:
                                 entry["result"] = f"failed: {err}"
                                 rep["images_failed"] += 1
                                 failed += 1
+                                conn.commit()
                                 continue
                             status, detail = ingest_file(conn, self.s, storage, tmp, src)
                             entry["result"] = {"downloaded": f"saved as {detail}", "duplicate": f"duplicate of {detail}",
@@ -816,6 +969,7 @@ class VlbTixPlaywrightSource:
                                         "rejected": "images_rejected"}[status]
                             rep[key_name] += 1
                             saved += status in ("downloaded", "duplicate")
+                            new_files += status == "downloaded"
                             conn.commit()
                     except _Stop as e:
                         conn.commit()
@@ -826,14 +980,46 @@ class VlbTixPlaywrightSource:
                         break
                     status = "download_failed" if failed else ("found" if candidates else "no_images")
                     self._record_lookup(conn, isbn, status, product_page, saved)
+                    from ..evidence.captures import record_capture
+                    record_capture(conn, isbn, product_page, seen_sources, sorted(page_sections - {""}))
                     conn.commit()
-                    log.info("%s: found, %d image(s) kept, %d saved, %d failed", isbn, len(candidates), saved, failed)
+                    log.info("%s: found, %d image(s) kept: %d new, %d already saved, %d failed", isbn, len(candidates),
+                             new_files, saved - new_files, failed)
                     if i % 25 == 0:
                         log.info("progress: %d/%d books, %d found, %d images saved", i, len(rows), rep["found"],
                                  rep["images_saved"])
             finally:
-                ctx.close()
+                if cdp:
+                    try:
+                        page.close()      # never close the shared browser - the coordinator does that
+                    except Exception:
+                        pass
+                else:
+                    ctx.close()
         rep["image_hosts_seen_on_book_pages"] = dict(sorted(hosts_seen.items(), key=lambda x: -x[1]))
         if dry_run:
             rep["dry_run"] = True
         return rep
+
+
+def search_products(settings: Settings, query: str, max_hits: int = 15, debug: bool = False,
+                    wait_for_user=input) -> list[dict]:
+    """Title search in the logged-in VLB-TIX profile (headless). Same gates as discover-vlbtix; nothing is saved."""
+    ensure_enabled(settings)
+    if not (query or "").strip():
+        raise ValueError("empty search text")
+    if not profile_dir(settings).exists():
+        log.info("No VLB-TIX profile yet - opening a visible browser for manual login (first run).")
+        interactive_login(settings, wait_for_user=wait_for_user)
+    src = VlbTixPlaywrightSource(settings, wait_for_user=wait_for_user, debug=debug)
+    sync_playwright = _import_playwright()
+    with sync_playwright() as p:
+        ctx = _open_context(p, settings, headless=True)
+        try:
+            page = ctx.pages[0] if ctx.pages else ctx.new_page()
+            try:
+                return src.search_titles(page, query.strip(), max_hits)
+            except _Stop as e:
+                raise RuntimeError(str(e)) from None
+        finally:
+            ctx.close()

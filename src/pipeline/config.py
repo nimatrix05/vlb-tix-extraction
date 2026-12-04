@@ -69,6 +69,53 @@ class Settings:
     vlbtix_save_relations: bool = True
     vlbtix_min_image_edge: int = 200                 # skip thumbnails smaller than this (longest side, px)
     vlbtix_page_interval_s: float = 3.0              # pause between product pages
+    vlbtix_max_workers: int = 4                      # upper limit for discover-vlbtix --workers
+
+    # --- evidence extraction: OCR first, Gemini optional (see README section 4.9) ---
+    ocr_engine: str = "rapidocr"                     # rapidocr (PaddleOCR models, ONNX) | tesseract
+    ocr_fallback: str = "tesseract"                  # used if the main engine is not installed; "" = none
+    ocr_extra_engines: list[str] = field(default_factory=list)  # e.g. ["tesseract"]: second reading, texts are combined
+    ocr_workers: int = 2                             # parallel OCR processes
+    ocr_upscale_below: int = 1200                    # small images are enlarged x2 before OCR
+    ocr_params_version: str = "ocr-v1"               # change when OCR settings change -> images are read again
+    similarity_max_distance: int = 6                 # dHash bits; near-duplicate candidate at or below
+    similarity_text_overlap: float = 0.9             # near-duplicates with this OCR word overlap reuse extraction
+    image_policy_file: str = "config/image_policy.yaml"
+    ocr_lexicon_file: str = "config/ocr_lexicon.yaml"
+    features_dir: str = "features"                   # feature definitions (YAML), added over time
+    gemini_mode: str = "off"                         # off | ambiguous_only | all_relevant
+    gemini_spending_limit_usd: float = 10.0          # per run; the run stops sending when reached
+    gemini_low_ocr_score: float = 0.80               # OCR mean score below this -> ambiguous
+    gemini_prompt_version: str = "obs-v3"
+
+    # --- optional automatic extraction with Google Gemini (disabled until IT/legal approval) ---
+    gemini_enabled: bool = False
+    gemini_permission_reference: str = ""            # REQUIRED to enable: who approved, when, ticket/email ref
+    gemini_allow_unattended: bool = False            # allow --yes (no confirmation) only if the approval covers it
+    gemini_model: str = "gemini-2.5-flash-lite"
+    gemini_backend: str = "developer"                # "developer" (API key, paid tier) or "vertex" (Google Cloud)
+    gemini_vertex_project: str = ""
+    gemini_vertex_location: str = ""                 # EU region approved by IT, e.g. a europe-* region
+    gemini_media_resolution: str = ""                # "", "low", "medium" or "high"
+    gemini_max_output_tokens: int = 32768
+    gemini_max_request_mb: float = 15.0              # images per request are split above this size
+    gemini_min_interval_s: float = 1.0               # pause between requests
+    gemini_max_retries: int = 4
+    gemini_thinking_level: str = ""                  # "", "minimal", "low", "medium", "high" ("" = model default)
+    gemini_price_in_per_mtok: float = 0.10           # USD, for the cost report only
+    gemini_price_out_per_mtok: float = 0.40
+
+    # --- shared fact store (REST API hosted by the team; token only in env FEATURE_STORE_TOKEN) ---
+    feature_store_url: str = ""                      # e.g. "http://<teammate-pc>:8000" (pilot) or the IT VM's https URL
+    feature_store_allow_http: bool = False           # plain http only inside the company network (pilot)
+    feature_store_auto_push: bool = False            # extract-all (and gemini-usernames) push new facts at the end
+    feature_store_producer: str = "bild"
+    feature_store_batch_size: int = 500
+    feature_store_timeout_s: float = 60.0
+    feature_store_methods: list[str] = field(default_factory=lambda: ["ocr_rule", "gemini", "page_structure"])
+    feature_store_skip_attributes: list[str] = field(default_factory=lambda: [
+        "ocr_word_count", "gemini_no_findings", "gemini_no_accounts", "image_unreadable"])   # process markers
+    feature_store_current_versions_only: bool = True  # per image only the newest word list / Gemini prompt version
 
     def path(self, rel: str) -> Path:
         return (self.root / rel).resolve()

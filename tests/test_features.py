@@ -42,8 +42,8 @@ def test_build_features_values_timestamps_and_snapshots(with_images, tmp_path):
     assert rep["books"] == 3 and rep["features"] == len(FEATURES)
     val = lambda isbn, f: json.loads(conn.execute(
         "SELECT value FROM book_features WHERE isbn13=? AND feature=? AND run_id=?", (isbn, f, rep["run_id"])).fetchone()[0])
-    assert val(ISBN_A, "priority_level") == "lead_title"
-    assert val(ISBN_B, "priority_level") == "focus_title"
+    assert val(ISBN_A, "priority_level") == "spitzentitel"
+    assert val(ISBN_B, "priority_level") == "schwerpunkttitel"
     assert val(ISBN_C, "priority_level") == "none"
     assert val(ISBN_A, "campaign_size") == "big_campaign"
     assert val(ISBN_A, "bestseller_rank1") is True
@@ -59,3 +59,44 @@ def test_build_features_values_timestamps_and_snapshots(with_images, tmp_path):
     assert wb.sheetnames[:3] == ["Features", "Book features (wide)", "Book features (long)"]
     head = next(wb["Features"].iter_rows(values_only=True))
     assert {"Feature", "Description", "% books", "Before release", "From subcategory"} <= set(head)
+
+
+def test_export_dataset(with_images, tmp_path):
+    from pipeline.dataset import export_dataset
+    s, conn = with_images
+    prepare_batch(conn, s, books=3)
+    F = lambda a, v, e: {"attribute": a, "value": v, "evidence": e, "evidence_type": "visible_text"}
+    import_results(conn, s, results_file(tmp_path, "b.json", [
+        rec(ISBN_A, "img_001", findings=[F("marketing_priority_signal", "Spitzentitel", "SPITZENTITEL")]),
+        rec(ISBN_A, "img_002"), rec(ISBN_B, "img_001"), rec(ISBN_C, "img_001")]))
+    build_features(conn, s)
+    rep = export_dataset(conn, s)
+    assert rep["books"] == 3 and rep["findings"] >= 4 and rep["feature_run"] == 1
+    wb = openpyxl.load_workbook(rep["file"], read_only=True)
+    assert wb.sheetnames == ["README", "Books", "Image findings", "Category map", "Features", "Book features (wide)"]
+
+
+def test_priority_level_only_german_publisher_labels():
+    """Decided 25.11.2026: Spitzentitel > Schwerpunkttitel > none; Highlight / English wording / campaign words don't count."""
+    from pipeline.features import _evaluate
+    feat = next(f for f in FEATURES if f.name == "priority_level")
+
+    def f(attr, value, evidence):
+        return {"attribute": attr, "value": value, "evidence": evidence, "image_type": "marketing_banner"}
+
+    cases = [
+        ([f("marketing_priority_signal", "Spitzentitel", "SPITZENTITEL")], "spitzentitel"),
+        ([f("promotional_badge_style", "blue circular badge", "blue circle 'Oetinger Spitzen-Titel'")], "spitzentitel"),
+        ([f("marketing_priority_signal", "Werbeschwerpunkt", "MOSAIK Werbeschwerpunkt")], "schwerpunkttitel"),
+        ([f("marketing_priority_signal", "Empfehlungstitel", "KNAUR | EMPFEHLUNGSTITEL")], "schwerpunkttitel"),
+        ([f("marketing_priority_signal", "Schwerpunkttitel", "DROEMER | SCHWERPUNKTTITEL"),
+          f("marketing_priority_signal", "Spitzentitel", "SPITZENTITEL")], "spitzentitel"),
+        ([f("marketing_priority_signal", "highlight", "ROMANTASY-HIGHLIGHT")], "none"),
+        ([f("marketing_priority_signal", "Author-follower-reach promotion",
+            "The banner highlights the author's follower count")], "none"),
+        ([f("marketing_campaign_label", "Große Marketingkampagne", "Große Marketing-Kampagne")], "none"),
+        ([f("marketing_priority_signal", "focus title", "marketing focus")], "none"),
+    ]
+    for findings, expected in cases:
+        value, _ = _evaluate(feat, findings, [])
+        assert value == expected, (findings, value)

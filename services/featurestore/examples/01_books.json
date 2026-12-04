@@ -1,0 +1,19 @@
+{
+  "books": [
+    {
+      "isbn13": "9783426521250",
+      "asin": "3426521253",
+      "title": "Der Nachbar",
+      "author": "Sebastian Fitzek",
+      "publisher": "Knaur Taschenbuch",
+      "release_date": "30.12.2026"
+    },
+    {
+      "isbn13": "9783498007126",
+      "asin": "3498007122",
+      "author": "Fallwickl, Mareike",
+      "publisher": "Rowohlt Hardcover Verlag",
+      "release_date": "2026-10-06"
+    }
+  ]
+}

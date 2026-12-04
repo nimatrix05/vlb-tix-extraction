@@ -95,11 +95,15 @@ CH_ATTRS = ("marketing_activity", "marketing_platform", "marketing_campaign_labe
 
 FEATURES: list[Feature] = [
     # ---------------------------------------------------------------- marketing investment
-    _ordinal("priority_level", "Publisher priority label printed on trade material.",
-             f"{MC} > Publisher Priority and Campaign Size", ("marketing_priority_signal", "marketing_campaign_label", "promotional_format_label"),
-             [("none", None), ("campaign", r"kampagne|campaign|marketing"),
-              ("focus_title", r"schwerpunkt|empfehlungstitel|top-titel|highlight|focus"),
-              ("lead_title", r"spitzentitel|lead title")]),
+    # Decided 25.11.2026: only the publishers' own German priority labels count (literal text);
+    # generic words ("Highlight", English "focus"/"lead title" written by the extractor) and campaign
+    # wording (-> campaign_size) are not priority labels.
+    _ordinal("priority_level", "Publisher priority label printed on trade material: Spitzentitel > Schwerpunkttitel > none.",
+             f"{MC} > Publisher Priority and Campaign Size",
+             ("marketing_priority_signal", "marketing_campaign_label", "promotional_format_label", "promotional_badge_style"),
+             [("none", None),
+              ("schwerpunkttitel", r"schwerpunkt|empfehlungstitel|top-titel"),
+              ("spitzentitel", r"spitzen-?titel")]),
     _ordinal("campaign_size", "Announced size of the marketing campaign.",
              f"{MC} > Publisher Priority and Campaign Size", ("marketing_campaign_label", "marketing_priority_signal", "marketing_activity"),
              [("none", None), ("campaign", r"kampagne|campaign"),
@@ -413,6 +417,18 @@ def _evaluate(feat: Feature, findings: list, images: list) -> tuple[object, list
     raise ValueError(f"unknown rule {kind}")
 
 
+def _parse_date(text):
+    """'29.03.2026' or '2026-03-29...' -> date"""
+    from datetime import datetime
+    t = (text or "").strip()
+    for fmt, n in (("%d.%m.%Y", 10), ("%Y-%m-%d", 10)):
+        try:
+            return datetime.strptime(t[:n], fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def _is_set(feat: Feature, v) -> bool:
     if feat.ftype == "flag":
         return bool(v)
@@ -429,7 +445,12 @@ def build_features(conn: sqlite3.Connection, settings: Settings) -> dict:
         "SELECT DISTINCT isbn13 FROM extractions WHERE is_current=1 ORDER BY isbn13")]
     if not books:
         raise ValueError("no analysed images yet - import extraction results first")
-    meta = {r["isbn13"]: r for r in conn.execute("SELECT isbn13, title, publisher, publication_date FROM books")}
+    meta = {r["isbn13"]: r for r in conn.execute("SELECT isbn13, asin, title, publisher, publication_date FROM books")}
+    preview = {}                                   # earliest publisher preview (Vorschau) date per book
+    for r in conn.execute("SELECT isbn13, preview_date FROM preview_memberships WHERE preview_date IS NOT NULL"):
+        d = _parse_date(r["preview_date"])
+        if d and (r["isbn13"] not in preview or d < preview[r["isbn13"]]):
+            preview[r["isbn13"]] = d
     band = dict(conn.execute("SELECT isbn13, band FROM sample_books").fetchall())
     fnd = defaultdict(list)
     for r in conn.execute(
@@ -452,7 +473,11 @@ def build_features(conn: sqlite3.Connection, settings: Settings) -> dict:
     for isbn in books:
         pub = (meta[isbn]["publication_date"] if isbn in meta else "") or ""
         observed = max((i["downloaded_at"] or "" for i in imgs[isbn]), default="") or None
-        wide = [isbn, meta[isbn]["title"] if isbn in meta else "", meta[isbn]["publisher"] if isbn in meta else "", pub]
+        pv = preview.get(isbn)
+        pv_lead = (date.fromisoformat(pub[:10]) - pv).days if pv and _parse_date(pub) else None
+        wide = [isbn, (meta[isbn]["asin"] or "") if isbn in meta else "", meta[isbn]["title"] if isbn in meta else "",
+                meta[isbn]["publisher"] if isbn in meta else "", pub, pv.isoformat() if pv else "",
+                pv_lead if pv_lead is not None else ""]
         for feat in FEATURES:
             value, ev = _evaluate(feat, fnd[isbn], imgs[isbn])
             has = _is_set(feat, value)
@@ -470,7 +495,8 @@ def build_features(conn: sqlite3.Connection, settings: Settings) -> dict:
             shown = ("yes" if value else "no") if feat.ftype == "flag" else value
             wide.append(shown)
             long_rows.append([isbn, feat.name, shown, has, ",".join(ev_imgs), first_seen or "", observed or "",
-                              extracted or "", ts, before if before is not None else "", pub])
+                              extracted or "", ts, before if before is not None else "", pub,
+                              pv.isoformat() if pv else "", pv_lead if pv_lead is not None else ""])
             db_rows.append((run_id, isbn, feat.name, json.dumps(value, ensure_ascii=False, default=str), int(has),
                             ",".join(ev_imgs), first_seen, observed, extracted, ts))
         wide_rows.append(wide)
@@ -484,17 +510,23 @@ def build_features(conn: sqlite3.Connection, settings: Settings) -> dict:
     for feat in FEATURES:
         c = coverage[feat.name]
         tot = sum(c.values())
-        dict_rows.append([feat.name, feat.description, feat.ftype, " / ".join(map(str, feat.levels)), feat.subcategory,
-                          ", ".join(feat.attrs), feat.before_release, tot, round(100 * tot / n, 1),
-                          *[round(100 * c[b] / band_totals[b], 1) if band_totals[b] else None for b in BANDS],
-                          feat.source, feat.aggregation, feat.notes])
+        pct = [round(100 * c[b] / band_totals[b], 1) if band_totals[b] else None for b in BANDS]
+        ratio = round(pct[0] / pct[3], 1) if pct[0] is not None and pct[3] else None
+        rec, overlap, why = SELECTION.get(feat.name, ("test", "?", ""))
+        dict_rows.append([feat.name, rec, feat.description, feat.ftype, " / ".join(map(str, feat.levels)), feat.subcategory,
+                          ", ".join(feat.attrs), feat.before_release, tot, round(100 * tot / n, 1), *pct, ratio,
+                          overlap, why, feat.source, feat.aggregation, feat.notes])
     out = settings.path(settings.outputs_dir)
-    dict_head = ["Feature", "Description", "Type", "Levels", "From subcategory", "Attributes used", "Before release",
-                 "Books with value", "% books", "% Top", "% Good", "% Normal", "% Bad", "Source", "Aggregation", "Notes"]
-    wide_head = ["EAN", "Title", "Publisher", "Publication date"] + [f.name for f in FEATURES]
+    dict_head = ["Feature", "Recommendation (proposal)", "Description", "Type", "Levels", "From subcategory",
+                 "Attributes used", "Before release", "Books with value", "% books", "% Top", "% Good", "% Normal",
+                 "% Bad", "Top/Bad ratio", "Overlap with Novi model", "Rationale", "Source", "Aggregation", "Notes"]
+    order = {"core": 0, "test": 1, "overlap": 2, "control": 3, "exclude": 4}
+    dict_rows.sort(key=lambda r: (order.get(r[1], 9), -(r[9] or 0)))
+    wide_head = ["EAN", "ASIN", "Title", "Publisher", "Publication date", "Earliest preview date",
+                 "Preview days before release"] + [f.name for f in FEATURES]
     long_head = ["EAN", "Feature", "Value", "Has value", "Evidence images", "First seen (image captured)",
                  "Book images last captured", "Extracted at", "Computed at", "Days captured before release",
-                 "Publication date"]
+                 "Publication date", "Earliest preview date", "Preview days before release"]
     guide = [
         ["Dictionary", DICTIONARY_VERSION],
         ["Books", f"{n} books with analysed images (sales bands only used for the coverage columns)"],
@@ -504,19 +536,122 @@ def build_features(conn: sqlite3.Connection, settings: Settings) -> dict:
         ["Book images last captured", "latest capture of the book's images - for 'no' values this is when absence was observed"],
         ["Extracted at", "when the LLM extraction of that image was imported"],
         ["Days captured before release", "publication date minus first-seen date; negative = captured after release (cannot prove pre-release availability)"],
+        ["Preview date", "earliest publisher preview (Vorschau) on VLB-TIX that lists the book - proxy for when trade material was public; usable against the Novi cut-offs R-90/-30/-21/-14"],
+        ["Recommendation", "proposal for the Novi model: core = test first, test = second wave, overlap = covered by Novi inputs, exclude = leakage or too rare, control = data quality"],
         ["Timestamps", "every run is stored as a snapshot (tables feature_runs / book_features); re-run later to see when features appear"],
     ]
     path = write_xlsx(out / "feature_dictionary.xlsx", [
         ("Features", dict_head, dict_rows),
         ("Book features (wide)", wide_head, wide_rows),
         ("Book features (long)", long_head, long_rows),
+        ("Selection summary", ["Recommendation", "Features", "Names"],
+         [[k, sum(1 for r in dict_rows if r[1] == k), ", ".join(r[0] for r in dict_rows if r[1] == k)]
+          for k in ("core", "test", "overlap", "control", "exclude")]),
+        ("Novi model context", ["Topic", "Content"], NOVI_CONTEXT),
         ("Subcategories without feature", ["Subcategory", "Reason"], [list(x) for x in NO_FEATURE]),
         ("How to read", ["Item", "Meaning"], guide)])
     write_csv(out / "model_features_wide.csv", wide_head, wide_rows)
     write_csv(out / "model_features_long.csv", long_head, long_rows)
     after = sum(1 for r in long_rows if r[3] and r[9] != "" and r[9] < 0)
+    leads = [r[6] for r in wide_rows if r[6] != ""]
     log.info("feature run %d: %d books x %d features -> %s", run_id, n, len(FEATURES), path)
     return {"run_id": run_id, "dictionary": DICTIONARY_VERSION, "books": n, "features": len(FEATURES),
             "file": str(path), "csv": [str(out / "model_features_wide.csv"), str(out / "model_features_long.csv")],
             "values_captured_after_release": after,
+            "books_with_preview_date": len(leads),
+            "preview_at_least_days_before_release": {d: sum(1 for x in leads if x >= d) for d in (14, 21, 30, 90)},
+            "selection": dict(Counter(r[1] for r in dict_rows)),
             "top_coverage": sorted(((r[0], r[8]) for r in dict_rows), key=lambda x: -x[1])[:10]}
+
+
+# ------------------------------------------------------------------------------------------------ selection v1
+# Proposal for the Novi rank model (CORE82, XGBoost, targets: first-week mean rank / 31-day median rank,
+# horizons R-90 / R-30 / R-21 / R-14). Basis: "20261110_Novi_Books_CM.pptx" + coverage in the 500-book sample.
+#   core    = test first as "CORE82 + image features" (new information, pre-release, >=10 % coverage, separates bands)
+#   test    = second wave / ablation
+#   overlap = largely covered by existing Novi inputs (categories, binding, translation_status, price)
+#   exclude = leakage risk (often added after success) or too rare (<2 % of books)
+#   control = data-quality / control variable, not a predictor
+SELECTION: dict[str, tuple[str, str, str]] = {
+    "priority_level": ("core", "new", "publisher investment signal; 46 % Top vs 12 % Bad; on trade material before release"),
+    "campaign_size": ("core", "new", "announced campaign size; 30 % vs 8 %"),
+    "n_channels": ("core", "new", "breadth of planned marketing; 38 % vs 13 %"),
+    "has_campaign_overview": ("core", "new", "publisher supplied a campaign sheet; 21 % vs 6 %"),
+    "n_marketing_images": ("core", "new", "amount of trade marketing material; 64 % coverage"),
+    "has_pos_material": ("core", "new", "point-of-sale investment; 22 % vs 8 %"),
+    "ch_social_ads": ("core", "new", "paid online/social campaign - most relevant channel for Amazon rank"),
+    "author_recognition": ("core", "partly (author history)", "fills gaps: Novi author history is incomplete, missing history != debut"),
+    "bestseller_scope": ("test", "partly (author history)", "use ONLY the author/previous-title level; book-level claims are leakage"),
+    "prior_sales_claim": ("test", "partly (author history)", "copies sold of earlier titles/author; only ~4 % of books"),
+    "max_social_followers": ("test", "new", "author reach; screenshot date unknown"),
+    "author_social_presence": ("test", "new", "author has a visible social account"),
+    "is_debut": ("test", "partly (author history)", "explicit debut claim - Novi cannot tell debut from missing history"),
+    "ch_out_of_home": ("test", "new", "17 % Top vs 2 % Bad, but only 7 % coverage"),
+    "ch_print_ads": ("test", "new", "10 % coverage"),
+    "ch_reader_platforms": ("test", "new", "NetGalley / Vorablesen - pre-release buzz"),
+    "ch_radio_podcast": ("test", "new", "6 % coverage"),
+    "ch_newsletter": ("test", "new", "6 % coverage"),
+    "ch_influencer": ("test", "new", "influencer / BookTok - potentially strong for Amazon"),
+    "reading_copy": ("test", "new", "reading copies offered to the trade"),
+    "has_media_appearance": ("test", "new", "TV/radio/podcast - timing may be after the cut-off"),
+    "has_author_events": ("test", "new", "reading tours / fairs - often after release"),
+    "has_trade_incentive": ("test", "new", "order incentives and contests"),
+    "has_order_package": ("test", "new", "pre-order / action packages (4 %)"),
+    "seasonal_campaign": ("test", "partly (release month)", "seasonal framing; release month already in Novi"),
+    "has_media_tie_in": ("test", "new", "film / TV / franchise tie-in"),
+    "series_volume": ("test", "new", "volume within a series - not in Novi"),
+    "has_sprayed_edges": ("test", "new", "Farbschnitt - strong in romantasy"),
+    "is_special_edition": ("test", "new", "limited / special editions"),
+    "has_premium_finish": ("test", "new", "foil, embossing"),
+    "has_3d_mockup": ("test", "new", "marketing effort proxy"),
+    "has_author_photo": ("test", "new", "34 % coverage, weak separation"),
+    "author_credential_shown": ("test", "new", "expert author (non-fiction)"),
+    "cover_type": ("test", "new", "Novi has no visual information; hypothesis only"),
+    "cover_palette": ("test", "new", "visual hypothesis"),
+    "cover_subject_type": ("test", "new", "visual hypothesis"),
+    "visual_mood": ("test", "new", "visual hypothesis"),
+    "n_promotional_claims": ("test", "new", "amount of promotional copy"),
+    "has_qr_or_digital_content": ("test", "new", "5 % coverage"),
+    "visual_genre": ("overlap", "categories", "Amazon categories (top level, L2) already in Novi"),
+    "printed_genre_label": ("overlap", "categories", "covered by categories"),
+    "target_audience": ("overlap", "categories", "mostly covered by categories"),
+    "age_min": ("overlap", "categories", "children's categories carry this"),
+    "is_translation": ("overlap", "translation_status", "already a Novi input"),
+    "is_box_set_or_collection": ("overlap", "binding", "binding/format already in Novi"),
+    "has_digital_companion": ("overlap", "categories", "professional / educational niche"),
+    "bestseller_rank1": ("exclude", "-", "leakage: rank claims are added after success"),
+    "bestseller_source": ("exclude", "-", "leakage: describes a bestseller claim"),
+    "award_status": ("exclude", "-", "leakage ('won') and only 3 % coverage"),
+    "n_review_quotes": ("exclude", "-", "leakage: press quotes about this book appear after release"),
+    "review_source_type": ("exclude", "-", "leakage, 10 % coverage"),
+    "has_cause_marketing": ("exclude", "-", "too rare (1 book)"),
+    "has_binding_first_sale_date": ("exclude", "-", "too rare (<1 %)"),
+    "spice_level": ("exclude", "-", "too rare (<2 %)"),
+    "content_warning": ("exclude", "-", "too rare (<1 %)"),
+    "has_trope_marketing": ("exclude", "-", "too rare (<1 %)"),
+    "has_merchandise": ("exclude", "-", "too rare (2 %)"),
+    "anniversary_tie_in": ("exclude", "-", "too rare (2 %)"),
+    "has_readalike_comparison": ("exclude", "-", "too rare (2 %)"),
+    "ch_book_fair": ("exclude", "-", "too rare (2 %)"),
+    "has_trend_reference": ("exclude", "-", "too rare (2 %)"),
+    "has_quality_seal": ("exclude", "-", "too rare (<1 %)"),
+    "cover_is_provisional": ("control", "-", "data-quality flag (mockup shows pre-final cover)"),
+    "n_images_analysed": ("control", "-", "how much image material exists - use to separate 'no' from 'not supplied'"),
+}
+
+NOVI_CONTEXT = [  # from 20261110_Novi_Books_CM.pptx (Senior Management 28.10.2026 + 3w slides 10.11.2026)
+    ["Model", "XGBoost in log10-rank space, CORE82 reference (82 inputs); CORE_PLUS92 showed no general gain"],
+    ["Targets", "A: mean of daily rank medians day +1..+7 · B: median of rank events day 0..+30 (smaller = better)"],
+    ["Horizons / feature cut-offs", "2 weeks (R-14), 3 weeks (R-21), 1 month (R-30), 3 months (R-90); 6 months disabled"],
+    ["Training size", "~500 books per target model (300 from 2025, 200 from 2026)"],
+    ["Evaluation", "8 rank classes; hit = right class or +-1; 2w/31d: 87.5 % within +-1 class (48 titles)"],
+    ["Gain share 3w, week 1 / 31 days", "own pre-release ranks 58.9 % / 44.4 % · publisher history 20.5 % / 30.2 % · author history 7.9 % / 8.6 % · categories 6.4 % / 6.7 % · book features & price 5.4 % / 4.5 % · release calendar 0.8 % / 5.7 %"],
+    ["Gain share 3 months (old package)", "publisher history ~44 %, author history ~16-18 %, categories ~16 %, own rank only ~11-12 %"],
+    ["Existing book inputs", "pages, list price, price per page, binding, translation status, categories (count, depth, size, top level, L2), release month/quarter"],
+    ["Known gaps", "author history incomplete (missing history != debut); data quality: 299/360 target windows insufficient"],
+    ["Implication 1", "image features add NEW information about publisher investment (priority, campaign, channels) - not covered by any Novi block"],
+    ["Implication 2", "largest expected value at the 3-month horizon, where the own rank is weak and history dominates"],
+    ["Implication 3", "strict cut-offs: a feature may only be used if it was visible by R-90/-30/-21/-14 -> publisher preview date as proxy"],
+    ["Implication 4", "small training sets: start with ~8 core features as 'CORE82 + images' ablation, not all 65"],
+    ["Join key", "Novi uses ASIN; model_features_wide contains EAN and ASIN"],
+]
