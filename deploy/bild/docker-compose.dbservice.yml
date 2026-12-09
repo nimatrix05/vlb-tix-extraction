@@ -1,0 +1,19 @@
+# Nur für einen Linux-Server, auf dem der DB-Dienst in seinem eigenen Docker läuft und sein Port nur auf 127.0.0.1
+# veröffentlicht ist (dann erreicht ihn host.docker.internal nicht). Hängt api und cli zusätzlich an das Docker-Netz
+# des DB-Dienstes. In .env setzen (Namen mit  docker network ls  und  docker ps  nachsehen):
+#   BAI_NETWORK=<Netz des DB-Dienstes>      BAI_URL=http://<Containername des DB-Dienstes>:8000      BAI_ALLOW_HTTP=1
+# Aufruf:
+#   docker compose -f docker-compose.yml -f docker-compose.dbservice.yml up -d api
+#   docker compose -f docker-compose.yml -f docker-compose.dbservice.yml run --rm cli send-db --isbn 978...
+# Vorher mit dem Betreiber des DB-Dienstes absprechen: im selben Netz sieht der Container auch die anderen Dienste dort
+# (ohne deren Zugangsdaten; der Bild-Workflow hat keinen Datenbank-Login).
+services:
+  api:
+    networks: [default, bai]
+  cli:
+    networks: [default, bai]
+
+networks:
+  bai:
+    external: true
+    name: ${BAI_NETWORK:?BAI_NETWORK in .env setzen (docker network ls)}

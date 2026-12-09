@@ -2,9 +2,9 @@
 import openpyxl
 
 from conftest import ISBN_A, ISBN_B, ISBN_C, write
-from pipeline.books import import_books
-from pipeline.relations import build_relations, relations_report
-from pipeline.sources import vlbtix_playwright as vp
+from bild_service.books import import_books
+from bild_service.relations import build_relations, relations_report
+from bild_service.sources import vlbtix_playwright as vp
 
 
 def test_parse_cards_from_real_vlbtix_text():
@@ -66,7 +66,7 @@ def test_link_activates_when_book_imported_later(project, tmp_path):
 
 
 def test_card_author_without_translator_and_label_kinds():
-    from pipeline.relations import relation_kind
+    from bild_service.relations import relation_kind
     c = vp.parse_product_card("Warhammer 40.000 - Night Lords\nDer Sammelband\nvon Aaron Dembski-Bowden, übersetzt von "
                               "Sebastian Gehart\nBlack Library\nPaperback, 928 Seiten\nEUR 25,00\nET: 10.12.2024\n"
                               "978-1-80407-890-7\nLieferbar", "9781804078907")
@@ -91,7 +91,7 @@ def test_same_author_alone_is_not_a_bundle(project, tmp_path):
 
 def test_remove_images(project, tmp_path):
     from conftest import image_bytes
-    from pipeline.collector import import_local_images, remove_images
+    from bild_service.collector import import_local_images, remove_images
     s, conn = project
     import_books(conn, write(tmp_path / "b.csv", f"isbn13\n{ISBN_A}\n"))
     (tmp_path / "i").mkdir()
@@ -100,13 +100,13 @@ def test_remove_images(project, tmp_path):
     import_local_images(conn, s, write(tmp_path / "m.csv", "isbn13,file_path\n" +
                                        "".join(f"{ISBN_A},i/{n}.png\n" for n in range(3))))
     rep = remove_images(conn, s, ISBN_A, ["img_002", "img_003", "img_009"])
-    assert rep["removed"] == ["img_002", "img_003"] and rep["refused"] == ["img_009: not found"]
+    assert rep["removed"] == ["img_002", "img_003"] and rep["refused"] == ["img_009: nicht gefunden"]
     assert [r[0] for r in conn.execute("SELECT image_id FROM images")] == ["img_001"]
     assert (s.path("data/_removed") / ISBN_A / "img_002.png").exists()
 
 
 def test_new_vlbtix_labels():
-    from pipeline.relations import relation_kind
+    from bild_service.relations import relation_kind
     assert relation_kind("Vergleichstitel") == "comparison"
     assert relation_kind("Ersetzt") is None
     assert relation_kind("Produkt desselben Autors / derselben Autorin") == "same_author"

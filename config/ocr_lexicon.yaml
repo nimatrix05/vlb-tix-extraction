@@ -3,8 +3,9 @@
 # Matching: text is lower-cased, umlauts folded (ä->a, ß->ss) and spaces/punctuation removed, so
 # "Online-Werbung", "Online Werbung" and "OnlineWerbung" all match "onlinewerbung". Patterns are regular
 # expressions on that squashed text. Add attributes/values freely; raise `version` when you change patterns.
-version: lex-v3        # v3 (04.12.2026): Google/search ads, Pinterest, community marketing, content/book-club
+version: lex-v4        # v3 (04.12.2026): Google/search ads, Pinterest, community marketing, content/book-club
                         # material, Stapelkreuz, Buchmesse, live events
+                        # v4 (08.12.2026): marketing_buzzword (Werbeschwerpunkt, Weltbestseller, Trendthema ...)
 
 attributes:
   publisher_priority_label:
@@ -94,6 +95,15 @@ attributes:
     values:
       volume: ["band\\d{1,2}(?!\\d)", "teil\\d{1,2}(?!\\d)"]
       follow_up: ["folgeband", "fortsetzung", "erfolgsserie", "derneuefall"]
+
+  marketing_buzzword:               # marketing catch-words printed on banners / marketing sheets (raw label)
+    values:
+      werbeschwerpunkt: ["werbeschwerpunkt"]
+      weltbestseller: ["weltbestseller"]
+      trendthema: ["trendthema", "trendthemen"]
+      geheimtipp: ["geheimtipp"]
+      pageturner: ["pageturner"]
+      must_read: ["mustread"]
 
   content_marketing:                # material the publisher makes for readers / book clubs
     values:

@@ -4,10 +4,10 @@ import sys
 import pytest
 
 from conftest import ROOT
-from pipeline.cli import main
-from pipeline.config import load_settings
-from pipeline.sources import vlbtix_playwright as vp
-from pipeline.util import RedactSecrets
+from bild_service.cli import main
+from bild_service.config import load_settings
+from bild_service.sources import vlbtix_playwright as vp
+from bild_service.util import RedactSecrets
 import logging
 
 
@@ -31,9 +31,9 @@ def test_cli_end_to_end_with_demo_data(project, capsys, monkeypatch):
 
 def test_vlbtix_disabled_by_default(project):
     s, conn = project
-    with pytest.raises(RuntimeError, match="disabled"):
+    with pytest.raises(RuntimeError, match="ausgeschaltet"):
         vp.VlbTixPlaywrightSource(s).discover(conn)
-    with pytest.raises(RuntimeError, match="disabled"):
+    with pytest.raises(RuntimeError, match="ausgeschaltet"):
         vp.interactive_login(s, "https://vlbtix.example/login")
 
 
@@ -74,7 +74,7 @@ def test_secret_redaction():
 
 def test_unknown_config_key_rejected(tmp_path):
     (tmp_path / "config.json").write_text(json.dumps({"alowed_domains": []}), encoding="utf-8")
-    with pytest.raises(ValueError, match="Unknown keys"):
+    with pytest.raises(ValueError, match="Unbekannte Schlüssel"):
         load_settings(tmp_path)
 
 
@@ -117,7 +117,7 @@ def test_placeholder_permission_reference_rejected(project):
     s, _ = project
     s.vlbtix_live_enabled = True
     s.vlbtix_permission_reference = "Approved by <name>, <date>, <ticket/email>"
-    with pytest.raises(RuntimeError, match="example text"):
+    with pytest.raises(RuntimeError, match="Beispieltext"):
         vp.ensure_enabled(s)
 
 
@@ -138,9 +138,9 @@ def test_social_icons_detected():
 
 def test_prune_icon_images(project, tmp_path):
     from conftest import ISBN_A, image_bytes, write
-    from pipeline.books import import_books
-    from pipeline.collector import ingest_file, prune_icon_images
-    from pipeline.storage import LocalStorage
+    from bild_service.books import import_books
+    from bild_service.collector import ingest_file, prune_icon_images
+    from bild_service.storage import LocalStorage
     s, conn = project
     import_books(conn, write(tmp_path / "b.csv", f"isbn13\n{ISBN_A}\n"))
     storage = LocalStorage(s.path(s.images_dir))

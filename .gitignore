@@ -1,6 +1,7 @@
 # secrets & sessions - never commit
 .env
 .env.*
+!.env.example
 .auth/
 *.state.json
 config.local.json

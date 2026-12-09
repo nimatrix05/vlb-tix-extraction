@@ -5,12 +5,19 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "vlbtix-image-pipeline"
 version = "0.1.0"
-description = "Collect authorized book images, prepare manual ChatGPT batches, import findings, build an image taxonomy."
+description = "Bild workflow (src/bild_service: VLB-TIX images -> OCR / Gemini findings -> JSON) and its endpoints (src/api_service)."
 requires-python = ">=3.12"
-dependencies = ["httpx>=0.27,<1", "Pillow>=10.4", "openpyxl>=3.1"]
+dependencies = ["httpx>=0.27,<1", "Pillow>=10.4", "openpyxl>=3.1", "pydantic>=2.6", "PyYAML>=6.0",
+                "rapidocr_onnxruntime>=1.2.3"]
 
 [project.optional-dependencies]
 vlbtix = ["playwright>=1.45"]
+gemini = ["google-genai>=3.6"]
+app = ["streamlit>=1.40"]
+api = ["fastapi>=0.115,<1", "uvicorn[standard]>=0.30,<1"]
+featurestore = ["fastapi>=0.115,<1", "uvicorn[standard]>=0.30,<1", "psycopg[binary]>=3.2,<4", "psycopg-pool>=3.2,<4",
+                "pgserver>=0.1.4"]
+tesseract = ["pytesseract>=0.3.10"]
 dev = ["pytest>=8"]
 
 [tool.setuptools.packages.find]
@@ -19,3 +26,6 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.setuptools.package-data]
+"api_service.featurestore" = ["migrations/*.sql"]

@@ -12,9 +12,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from pipeline import db as dbm  # noqa: E402
-from pipeline.config import load_settings  # noqa: E402
-from pipeline.isbn import make_isbn13  # noqa: E402
+from bild_service import db as dbm  # noqa: E402
+from bild_service.config import load_settings  # noqa: E402
+from bild_service.isbn import make_isbn13  # noqa: E402
 
 ISBN_A = make_isbn13("978399990000")
 ISBN_B = make_isbn13("978399990001")

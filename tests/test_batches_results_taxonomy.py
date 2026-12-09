@@ -4,12 +4,12 @@ import json
 import pytest
 
 from conftest import ISBN_A, ISBN_B, ISBN_C, image_bytes, write
-from pipeline.batches import prepare_batch, release_batch
-from pipeline.books import import_books
-from pipeline.collector import import_local_images
-from pipeline.export import export_all, status
-from pipeline.results import ResultImportError, import_results
-from pipeline.taxonomy import TaxonomyError, apply_review, export_findings, import_taxonomy
+from bild_service.batches import prepare_batch, release_batch
+from bild_service.books import import_books
+from bild_service.collector import import_local_images
+from bild_service.export import export_all, status
+from bild_service.results import ResultImportError, import_results
+from bild_service.taxonomy import TaxonomyError, apply_review, export_findings, import_taxonomy
 
 
 @pytest.fixture
@@ -75,7 +75,7 @@ def test_import_results_happy_path_and_duplicate_file(with_images, tmp_path):
                         (f"{ISBN_B}_img_001",)).fetchone()[0] == "needs_review"
     archived = list(s.path("chatgpt_results/_archive").iterdir())
     assert len(archived) == 1 and archived[0].read_bytes() == f.read_bytes()
-    with pytest.raises(ResultImportError, match="already imported"):
+    with pytest.raises(ResultImportError, match="schon importiert"):
         import_results(conn, s, f)
 
 
@@ -96,7 +96,7 @@ def test_import_results_mismatch_missing_and_invalid(with_images, tmp_path):
     assert rep["accepted"] == 2 and rep["rejected"] == 5
     assert rep["missing"] == [f"{ISBN_B}_img_001"]
     issues = " ".join(i["issue"] for i in rep["issues"])
-    assert "ISBN/image mix-up" in issues and "not part of this batch" in issues and "duplicate" in issues
+    assert "Verwechslung von ISBN/Bild" in issues and "gehört nicht zu diesem Batch" in issues and "doppelter" in issues
     assert "unknown evidence_type" in issues and "no attribute" in issues
     assert conn.execute("SELECT needs_review FROM extractions WHERE image_id='img_002'").fetchone()[0] == 1
     assert conn.execute("SELECT status FROM batches").fetchone()[0] == "partially_imported"
@@ -109,7 +109,7 @@ def test_correction_supersedes_but_keeps_original(with_images, tmp_path):
     fix = results_file(tmp_path, "fix.json", [rec(ISBN_A, "img_001", findings=[
         {"attribute": "award", "value": "X", "evidence": "Preis", "evidence_type": "visible_text"}])])
     rep = import_results(conn, s, fix)                       # without --correction: rejected
-    assert rep["accepted"] == 0 and "already imported" in rep["issues"][0]["issue"]
+    assert rep["accepted"] == 0 and "schon importiert" in rep["issues"][0]["issue"]
     fix2 = write(tmp_path / "fix2.json", fix.read_text(encoding="utf-8") + " ")
     rep = import_results(conn, s, fix2, correction=True)
     assert rep["accepted"] == 1
@@ -121,11 +121,11 @@ def test_correction_supersedes_but_keeps_original(with_images, tmp_path):
 def test_bad_json_and_wrong_batch(with_images, tmp_path):
     s, conn = with_images
     prepare_batch(conn, s, books=1)
-    with pytest.raises(ResultImportError, match="invalid JSON"):
+    with pytest.raises(ResultImportError, match="ungültiges JSON"):
         import_results(conn, s, write(tmp_path / "batch_001.json", '{"records": [ {"isbn": ] }'))
     with pytest.raises(ResultImportError, match="batch_id"):
         import_results(conn, s, results_file(tmp_path, "batch_001b.json", [], batch_id="batch_009"), batch_id="batch_001")
-    with pytest.raises(ResultImportError, match="unknown batch"):
+    with pytest.raises(ResultImportError, match="unbekannter Batch"):
         import_results(conn, s, results_file(tmp_path, "x.json", [], batch_id="batch_042"))
 
 
@@ -235,12 +235,12 @@ def test_known_attributes_in_next_prompt_and_cancelled_batch(with_images, tmp_pa
     second = s.path("batches/batch_002/extraction_prompt.txt").read_text(encoding="utf-8")
     assert "bestseller_label" in second.split("ALREADY IN USE")[1].split("=== RULES")[0]
     assert release_batch(conn, "batch_002") == 1
-    with pytest.raises(ResultImportError, match="cancelled"):
+    with pytest.raises(ResultImportError, match="abgebrochen"):
         import_results(conn, s, results_file(tmp_path, "batch_002.json", [rec(ISBN_B, "img_001")], batch_id="batch_002"))
 
 
 def test_reopen_cancelled_batch_then_import(with_images, tmp_path):
-    from pipeline.batches import reopen_batch
+    from bild_service.batches import reopen_batch
     s, conn = with_images
     prepare_batch(conn, s, books=1)                     # ISBN_A img_001 + img_002
     release_batch(conn, "batch_001")                     # released too early
@@ -266,7 +266,7 @@ def test_waiting_prompts_refreshed_after_import(with_images, tmp_path):
 
 def test_rebuild_deleted_batch_folder(with_images, tmp_path):
     import shutil
-    from pipeline.batches import rebuild_batch
+    from bild_service.batches import rebuild_batch
     s, conn = with_images
     prepare_batch(conn, s, books=1)
     bdir = s.path("batches/batch_001")
@@ -303,7 +303,7 @@ def test_category_update_mode_builds_on_existing_taxonomy(with_images, tmp_path)
     rows = list(csv.DictReader(s.path("outputs/category_review.csv").open(encoding="utf-8-sig"), delimiter=";"))
     other = next(r for r in rows if r["proposed_subcategory"] == "Other signals")
     assert other["change"] == "new"
-    assert "previously: Series" in next(r for r in rows if r["proposed_category"] == "Book Series")["change_note"]
+    assert "vorher: Series" in next(r for r in rows if r["proposed_category"] == "Book Series")["change_note"]
     assert export_findings(conn, s, fresh=True)["mode"] == "fresh"        # escape hatch
 
 

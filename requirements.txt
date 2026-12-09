@@ -2,6 +2,9 @@
 httpx>=0.27,<1
 Pillow>=10.4
 openpyxl>=3.1      # read .xlsx book lists
+pydantic>=2.6      # observation and feature schemas
+PyYAML>=6.0        # image policy, OCR lexicon, feature definitions
+rapidocr_onnxruntime>=1.2.3   # local OCR (PaddleOCR models on ONNX runtime)
 
 # Tests
 pytest>=8
@@ -9,3 +12,14 @@ pytest>=8
 # OPTIONAL - only for the authenticated VLB-TIX collector, after permissions are confirmed:
 #   pip install playwright
 #   python -m playwright install chromium
+
+# OPTIONAL - only for automatic extraction with Google Gemini, after IT/legal approval:
+#   pip install google-genai
+
+# OPTIONAL - start page (streamlit run app/streamlit_app.py):
+#   pip install streamlit
+# OPTIONAL - api_service: run endpoints (python -m api_service runs):
+#   pip install "fastapi>=0.115,<1" "uvicorn[standard]>=0.30,<1"
+# OPTIONAL - api_service: fact store on this PC (python -m api_service featurestore serve-local):
+#   pip install -r deploy\featurestore\requirements-local.txt
+# OPTIONAL - second OCR engine: install Tesseract-OCR (with German) and pip install pytesseract

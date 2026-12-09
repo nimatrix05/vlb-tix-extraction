@@ -4,10 +4,10 @@ import datetime as dt
 import openpyxl
 import pytest
 
-from pipeline import db as dbm
-from pipeline.books import import_books
-from pipeline.isbn import make_isbn13
-from pipeline.tabular import read_book_rows
+from bild_service import db as dbm
+from bild_service.books import import_books
+from bild_service.isbn import make_isbn13
+from bild_service.tabular import read_book_rows
 
 E1, E2, E3 = make_isbn13("978399990010"), make_isbn13("978399990011"), make_isbn13("978399990012")
 
@@ -54,7 +54,7 @@ def test_xlsx_import_with_asin_fallback_and_reasons(project, tmp_path):
     rep = import_books(conn, p)
     assert rep.inserted == 3 and rep.duplicates_in_file == 1 and rep.from_asin == 1
     reasons = rep.invalid_by_reason()
-    assert reasons == {"EAN is not a book (prefix not 978/979)": 1, "no EAN/ISBN": 1}
+    assert reasons == {"EAN ist kein Buch (Präfix nicht 978/979)": 1, "keine EAN/ISBN": 1}
     row = conn.execute("SELECT asin, author, publisher, publication_date FROM books WHERE isbn13=?", (E1,)).fetchone()
     assert tuple(row) == ("3999900103", "Muster, Max", "Fiktiv Verlag", "2026-12-31")
     assert import_books(conn, p).unchanged == 3
@@ -64,9 +64,9 @@ def test_unknown_sheet_and_missing_header(tmp_path, project):
     s, conn = project
     p = tmp_path / "w.xlsx"
     make_workbook(p)
-    with pytest.raises(ValueError, match="not found"):
+    with pytest.raises(ValueError, match="nicht gefunden"):
         list(read_book_rows(p, sheet="Nope"))
-    with pytest.raises(ValueError, match="no ISBN/EAN/ASIN header"):
+    with pytest.raises(ValueError, match="keine ISBN/EAN/ASIN-Spaltenüberschrift"):
         wb = openpyxl.Workbook()
         for i in range(20):
             wb.active.append(["x", i])
@@ -84,7 +84,7 @@ def test_migration_adds_columns_to_old_database(tmp_path):
 
 
 def test_collection_report_excel_layout(project, tmp_path):
-    from pipeline.export import collection_report
+    from bild_service.export import collection_report
     s, conn = project
     p = tmp_path / "w.xlsx"
     make_workbook(p)
@@ -106,14 +106,14 @@ def test_collection_report_excel_layout(project, tmp_path):
 
 
 def test_xlsx_never_writes_formulas(tmp_path):
-    from pipeline.util import write_xlsx
+    from bild_service.util import write_xlsx
     write_xlsx(tmp_path / "x.xlsx", [("T", ["a"], [["=HYPERLINK(\"http://evil\")"]])])
     c = openpyxl.load_workbook(tmp_path / "x.xlsx")["T"]["A2"]
     assert c.data_type == "s"
 
 
 def test_remove_demo_books(project, tmp_path):
-    from pipeline.books import remove_demo_books
+    from bild_service.books import remove_demo_books
     s, conn = project
     from conftest import write
     import_books(conn, write(tmp_path / "b.csv", f"isbn13,title\n{E1},SYNTHETIC – demo\n{E2},Echtes Buch\n"))
@@ -123,7 +123,7 @@ def test_remove_demo_books(project, tmp_path):
 
 def test_locked_file_falls_back_to_timestamped_copy(tmp_path, monkeypatch):
     import os
-    from pipeline import util
+    from bild_service import util
     target = tmp_path / "report.csv"
     target.write_text("old", encoding="utf-8")
     real_replace = os.replace

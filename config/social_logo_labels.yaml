@@ -1,0 +1,172 @@
+# Platforms shown by logo-only or screenshot images under generic 'Social Media' sections.
+# OCR cannot read logos, so these were labelled by looking at each distinct image once (keyed by content hash).
+# Add new entries the same way; an empty list means 'no platform / not the author's own account'.
+version: logos-v1
+labelled: 2026-11-27 by hand (images under generic 'Social Media' sections; OCR cannot read logos)
+images:
+  21f86b55f986848665ce54ab354ff6b43b7705e6c421d90c04369882b5956766:
+    platforms:
+    - Instagram
+    example: 9783407869210/img_003.png
+  7725d6bad9dec1f9b5e7abd5d98e59c944331a5cea845ac262c730d43132f4ee:
+    platforms:
+    - Instagram
+    example: 9783763029310/img_003.png
+  46ec8dc5f4a55127a3047dad6d0f0c429c794fbf2462d4e0cf43fc880847cbe3:
+    platforms:
+    - Instagram
+    - Facebook
+    - X
+    - YouTube
+    example: 9783831053353/img_007.png
+  8cb1a4cc639f0436121a7b9cf8d0d81de571556a522f7390b7b32fc1fcd8b6ab:
+    platforms:
+    - Instagram
+    example: 9783903597181/img_008.jpg
+  0d15b8b62382d0b8744cfcda43ffdf95e354c9813827fc76357d6f5b078ea281:
+    platforms: []
+    example: 9783965846548/img_004.jpg
+    note: generic like/comment icons
+  a6adf7e004fc8dd0fa23ab74cef84bf479d1ebdb6d0fd4f818e84004b951276f:
+    platforms:
+    - TikTok
+    example: 9783967392715/img_003.png
+  3c0149f26168b5fe0f43e68664abe40341a6443b3cd435d18a73e12f64f8b600:
+    platforms:
+    - LinkedIn
+    example: 9783593521855/img_003.png
+  bb78f45447fc7eda1b23990188d1e6f6fef5d844af03fc35fa69491fbba29090:
+    platforms:
+    - Instagram
+    example: 9783689362102/img_002.png
+  065362e529d9977e062141f786c790f43ace2e4dd39ebae3694a59bdaad0f2a7:
+    platforms:
+    - Instagram
+    example: 9783730708521/img_003.jpg
+  807f21aa0d095a1597eec353711d04a18c0576105ac7f3ebb2b5af6ea4371031:
+    platforms:
+    - Instagram
+    - TikTok
+    - Facebook
+    - YouTube
+    example: 9783831053537/img_005.png
+  dbb767cd58813432afdd6d4f7cd863d600e4080a700943a68fcd5f5bc2de8519:
+    platforms:
+    - Instagram
+    example: 9783867748704/img_003.png
+  578e4db62593d1e6ffea665e25bad27c2d7db65f0b72567480ad1230db7c760d:
+    platforms:
+    - LinkedIn
+    example: 9783967392692/img_004.png
+  ea5c9993513e32e213212e7cf8d1dca0d99305f4afa2ff0c050f71f412833373:
+    platforms:
+    - YouTube
+    example: 9783689362331/img_002.png
+  979ab369c320f3589c3aec181394f23ffee8b94a123eb552fe5a0d23af4b01aa:
+    platforms:
+    - Instagram
+    example: 9783426570203/img_005.png
+  e13593182086a0566daa9e5121ed71b5f6424214d4a42dabc85ccad5581e87b0:
+    platforms:
+    - YouTube
+    example: 9783440183885/img_002.png
+  6079af518cd39a8bbba971874372f5fd5cd8dee2434f789200c475deb4e18022:
+    platforms:
+    - Instagram
+    example: 9783667132703/img_003.jpg
+  fe2d687a0d1a7e55f0de9bc69e921643188733770b01ce4b05d441df2be705b1:
+    platforms:
+    - Instagram
+    example: 9783667132727/img_004.jpg
+  5c70c7780f6e1748008e6934850044f39ffd38c874834749962639a3848ea504:
+    platforms:
+    - Instagram
+    example: 9783689691103/img_002.png
+  75021e933b28d31f15382d9a2837cff474936c15c2aaf6f7f03146db184ef19c:
+    platforms:
+    - Instagram
+    example: 9783689691318/img_002.png
+  27674b955dfd21e9c4cecc2242f9f6cc64221192c01819043b377eb0f7f890bf:
+    platforms:
+    - Instagram
+    example: 9783689691288/img_002.png
+  e417a37e34c58dcaa85bd725925bb7c311b4d0a1b80e6382a5e1816cf00390f1:
+    platforms:
+    - Instagram
+    example: 9783690662918/img_002.png
+  d05d5f419fccddbdfb6b08e17a12b01ff4028ee54c5793de32b24c6a2ba951b1:
+    platforms:
+    - Instagram
+    example: 9783758905896/img_004.png
+  f46fdfb73d5a2c0a2a03d264a569bebc12e073f71d801fbe339be447d3fe0a56:
+    platforms:
+    - Instagram
+    example: 9783831052707/img_004.png
+  6dbfdddd1466ee87c1b0c3b9046d84f9ddc65e08a60a67eed84766dd6d9f411c:
+    platforms:
+    - Instagram
+    example: 9783831053063/img_004.png
+  a4ca410663ff720588ef4c33e1e4a9c6f8d973f6bd2a08831ed085bd69ea26b8:
+    platforms:
+    - Instagram
+    - Facebook
+    - Pinterest
+    - YouTube
+    example: 9783831052318/img_003.png
+  4d52cc673f238e383e63d119fe4fc405bda68d839f5bc084b5fb448eb8487f0e:
+    platforms:
+    - Instagram
+    - YouTube
+    - X
+    example: 9783831053551/img_004.png
+  3fd22add3c349d427bf133e6d5a4c366b20af3ba070812e3ecd31acf924cf450:
+    platforms:
+    - Instagram
+    - Facebook
+    - YouTube
+    - X
+    - TikTok
+    example: 9783831054534/img_006.png
+  72562cfef81d5dcaa40fee37588c89483c19e151f7e09417b09a0f548533dfb6:
+    platforms:
+    - LinkedIn
+    example: 9783867748940/img_003.png
+  a41857a49b755884a865ebbaa41ae440a4442f0efd274c368e46ac3663558533:
+    platforms: []
+    example: 9783903597303/img_004.jpg
+    note: portrait photo, no platform
+  d19b7c21cd5f90a4f11241a5d320154d4d3875eddc2b7d1039182496fd826f8b:
+    platforms:
+    - Instagram
+    example: 9783903597143/img_007.jpg
+  2b336fe61e8c31748f0d6fef2554dfa7734dd49b65970558f4e96a0afc7113c5:
+    platforms:
+    - Facebook
+    - Instagram
+    example: 9783967392708/img_003.png
+  8c6a408341ed56e357e11d9156f32e6e4792f7b3bef2dfd65f3d58c0ae90f1f3:
+    platforms:
+    - LinkedIn
+    example: 9783967392753/img_004.png
+  1343ca2a42b9ecd31d7652afae9946a3693c8f848717025e1c381b8066eca621:
+    platforms: []
+    example: 9783990605226/img_005.jpg
+    note: guest appearance on someone else's channel
+  561a39e65e9baa6a3919de4ec07873c07cf8fe69c54569a46d88e5088933126d:
+    platforms: []
+    example: 9783990605226/img_008.jpg
+    note: other person's channel (support)
+  1434932e2d297d8d04232ffea9677975fde61f93f3bb503da79e8e5e56f5745b:
+    platforms:
+    - YouTube
+    example: 9783990605455/img_008.jpg
+    note: video thumbnail (YouTube format)
+  08ece4d2a113a71e01eaeee3f853279edde3d2c753648d5676a2a0dddef9f6ff:
+    platforms:
+    - Instagram
+    example: 9783990605820/img_004.png
+  3d90bac135054ead5a39e6337c5e927c46dac16d050245618462a88c76ae5a68:
+    platforms:
+    - Instagram
+    - TikTok
+    example: 9783990604601/img_005.png

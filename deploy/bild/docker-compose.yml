@@ -1,0 +1,63 @@
+# Bild-Workflow in Docker (bild_service + Lauf-Endpunkte). In diesem Ordner (deploy/bild) verwenden; Details in README.md.
+#   docker compose build                                  das Image bauen (aus dem Repository-Stamm)
+#   docker compose run --rm --service-ports login         einmalig: selbst bei VLB-TIX anmelden (Browseransicht auf :6080)
+#   docker compose up -d api                              Lauf-Endpunkte auf http://127.0.0.1:8001
+#   docker compose run --rm cli run-book --asin 3498007122 --no-push      jeder bild_service-Befehl
+#   docker compose run --rm cli selftest --require-api     Abnahmetest (kein VLB-TIX-Besuch, nichts wird gesendet)
+#   docker compose run --rm cli send-db --isbn 978...      ein Buch über den DB-Dienst in die zentrale MariaDB schreiben
+# Einstellungen und Geheimnisse kommen aus .env (.env.example kopieren; .env nie committen). Alle Daten bleiben in BILD_HOME.
+x-bild: &bild
+  build:
+    context: ../..                                        # Repository-Stamm
+    dockerfile: deploy/bild/Dockerfile
+  image: vlbtix-bild:latest
+  user: "${BILD_UID:-10001}:${BILD_GID:-10001}"
+  environment:
+    RUN_API_TOKEN: ${RUN_API_TOKEN:-}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    FEATURE_STORE_TOKEN: ${FEATURE_STORE_TOKEN:-}
+    BAI_URL: ${BAI_URL:-http://host.docker.internal:8000}  # DB-Dienst (zentrale MariaDB); Standard: auf diesem Rechner
+    BAI_KEY_BILD_EXTRAKTION: ${BAI_KEY_BILD_EXTRAKTION:-}
+    BAI_ALLOW_HTTP: ${BAI_ALLOW_HTTP:-}
+    VNC_PASSWORD: ${VNC_PASSWORD:-}
+    VNC_WEB_PORT: ${VNC_WEB_PORT:-6080}
+    TZ: ${TZ:-Europe/Berlin}
+  volumes:
+    - ${BILD_HOME:-./bild-home}:/bild-home                 # config.json, Daten, Ausgaben, Logs, input, auth (Profil)
+  extra_hosts:
+    - "host.docker.internal:host-gateway"                 # der Docker-Host, auch unter Linux (DB-Dienst auf diesem Rechner)
+  shm_size: 1gb                                           # Chromium braucht mehr gemeinsamen Speicher als Dockers 64 MB
+  logging:                                                # Container-Logs auf einem Server klein halten
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  api:
+    <<: *bild
+    command: ["api"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BILD_PORT:-8001}:8001"                # nur dieser Rechner; vor dem Öffnen README lesen
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/v1/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  cli:
+    <<: *bild
+    profiles: ["tools"]
+    command: ["help"]
+    stdin_open: true
+    tty: true
+
+  login:
+    <<: *bild
+    profiles: ["tools"]
+    command: ["login"]
+    ports:
+      - "127.0.0.1:${VNC_WEB_PORT:-6080}:6080"             # Browseransicht der Anmeldung (noVNC), nur dieser Rechner
+    stdin_open: true
+    tty: true

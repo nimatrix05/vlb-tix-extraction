@@ -9,9 +9,9 @@ import openpyxl
 import pytest
 
 from conftest import ROOT, write
-from pipeline.books import import_books
-from pipeline.evidence import authors as au
-from pipeline.isbn import make_isbn13
+from bild_service.books import import_books
+from bild_service.evidence import authors as au
+from bild_service.isbn import make_isbn13
 from test_evidence import add_image
 
 B1, B2, B3 = make_isbn13("978399992000"), make_isbn13("978399992001"), make_isbn13("978399992002")
@@ -154,7 +154,7 @@ def test_web_checks(rep):
 def test_gemini_username_followup(rep):
     pytest.importorskip("google.genai")
     from types import SimpleNamespace
-    from pipeline.evidence import gemini_accounts as ga
+    from bild_service.evidence import gemini_accounts as ga
     s, conn = rep
     s.gemini_enabled, s.gemini_permission_reference, s.gemini_min_interval_s = True, "IT/legal test", 0
 

@@ -1,0 +1,101 @@
+# Which images a paid model (Gemini) may look at. Local OCR always reads every image once anyway.
+# Change anything here -> raise `version`: all images are decided again, older decisions stay in the database.
+version: policy-v2
+
+# decisions: process   = relevant, may go to Gemini
+#            ocr_only  = keep the OCR text; Gemini only if the text is ambiguous (mode ambiguous_only)
+#            archive   = no useful content expected; stored, never sent to Gemini
+#            reuse     = same/near-same image as another image of the same book or author; its result is reused
+#            uncertain = unknown section; treated like process (conservative)
+sections:                       # VLB-TIX section name (start of the heading), case-insensitive prefix match
+  archive:
+    - Autor / Autorin
+    - Autorin
+    - Autor
+    - Übersetzt von
+    - Illustriert von
+    - Fotografiert von
+    - Herausgegeben von
+    - Sprecher
+    - Vorwort von
+    - Nachwort von
+    - Interview               # author interview / greeting / talk videos: kept anyway if they show real text
+    - Grußwort
+    - Gruß der Autorin
+    - Gruß des Autors
+    - Gruß von
+    - Live-Talk
+    - Die Autorin über
+    - Der Autor über
+    - Website der Autorin
+    - Website des Autors
+    - Autorenvideo
+  ocr_only:
+    - Cover
+    - Video
+    - Buchtrailer
+    - Trailer
+    - Spice
+    - Impressionen aus dem Buch
+    - Innenseite
+    - Inhaltsverzeichnis
+    - Leseprobe
+    - Vorläufige Innen
+    - Illustration
+    - Blättervideo
+    - Moodboard
+    - Ausstattung
+    - Hochwertige Ausstattung
+    - Besondere Ausstattung
+    - Sonderausstattung
+    - Farbschnitt
+    - Zeichnung des Covers
+    - Seriendesign
+    - Filmcover
+  process:
+    - Bühne
+    - Marketing
+    - Werbemittel
+    - Plakat
+    - Streifenplakat
+    - Schmuckplakat
+    - Wendeplakat
+    - Aufsteller
+    - Dekoaufsteller
+    - Spitzentitelpaket
+    - Aktionspaket
+    - 12/10 Aktionspaket
+    - Buchpaket
+    - Digitales Werbepaket
+    - Social Media
+    - Instagram
+    - TikTok
+    - Follower
+    - Abonnent
+    - eLEX
+    - Facebook
+    - YouTube
+    - Twitch
+    - LinkedIn
+    - Insta
+    - Display
+    - Power Tower
+    - Powertower
+    - Tisch
+    - Poster
+    - Lesezeichen
+    - Postkarte
+    - Konditionen
+    - Sonderkonditionen
+    - Paketangebot
+    - Leseexemplar
+    - Digitales Leseexemplar
+    - Schaufenster
+    - Lesungen
+    - Veranstaltungen
+    - Anzeige
+default: uncertain
+
+# an image from an 'archive' section is kept as 'uncertain' if it shows this many words besides the
+# person's name and a photo credit ('© Name')
+min_words_to_keep_archived: 4

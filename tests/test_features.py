@@ -4,9 +4,9 @@ import json
 import openpyxl
 
 from conftest import ISBN_A, ISBN_B, ISBN_C
-from pipeline.batches import prepare_batch
-from pipeline.features import FEATURES, build_features, parse_quantity
-from pipeline.results import import_results
+from bild_service.batches import prepare_batch
+from bild_service.features import FEATURES, build_features, parse_quantity
+from bild_service.results import import_results
 from test_batches_results_taxonomy import rec, results_file, with_images  # noqa: F401  (fixture)
 
 
@@ -62,7 +62,7 @@ def test_build_features_values_timestamps_and_snapshots(with_images, tmp_path):
 
 
 def test_export_dataset(with_images, tmp_path):
-    from pipeline.dataset import export_dataset
+    from bild_service.dataset import export_dataset
     s, conn = with_images
     prepare_batch(conn, s, books=3)
     F = lambda a, v, e: {"attribute": a, "value": v, "evidence": e, "evidence_type": "visible_text"}
@@ -78,7 +78,7 @@ def test_export_dataset(with_images, tmp_path):
 
 def test_priority_level_only_german_publisher_labels():
     """Decided 25.11.2026: Spitzentitel > Schwerpunkttitel > none; Highlight / English wording / campaign words don't count."""
-    from pipeline.features import _evaluate
+    from bild_service.features import _evaluate
     feat = next(f for f in FEATURES if f.name == "priority_level")
 
     def f(attr, value, evidence):

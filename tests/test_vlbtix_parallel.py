@@ -13,9 +13,9 @@ from pathlib import Path
 import pytest
 
 from conftest import ISBN_A, write
-from pipeline.books import import_books
-from pipeline.isbn import make_isbn13
-from pipeline.sources import vlbtix_parallel as par
+from bild_service.books import import_books
+from bild_service.isbn import make_isbn13
+from bild_service.sources import vlbtix_parallel as par
 
 FAKE_WORKER = r'''
 import json, os, sqlite3, sys, datetime
@@ -86,14 +86,14 @@ def test_split_round_robin():
 
 def test_parallel_needs_permission_and_login(project):
     s, conn = project
-    with pytest.raises(RuntimeError, match="disabled"):
+    with pytest.raises(RuntimeError, match="ausgeschaltet"):
         par.discover_parallel(conn, s, [ISBN_A], workers=2, browser=fake_browser)
     s.vlbtix_live_enabled = True
     s.vlbtix_permission_reference = "Legal approval 2026-11-20, ticket IT-123"
     with pytest.raises(RuntimeError, match="vlbtix-login"):
         par.discover_parallel(conn, s, [ISBN_A], workers=2, browser=fake_browser)
     s.vlbtix_permission_reference = "Testing only, 5 books - approval pending (A. Singh, 17.11.2026)"
-    with pytest.raises(RuntimeError, match="confirmed approval"):
+    with pytest.raises(RuntimeError, match="bestätigte Freigabe"):
         par.discover_parallel(conn, s, [ISBN_A], workers=2, browser=fake_browser)
 
 
@@ -108,7 +108,7 @@ def test_parallel_run_visits_each_book_once(setup):
     notes = [r[0] for r in conn.execute("SELECT note FROM vlbtix_lookups WHERE checked_at > '2026-11-19'")]
     assert sorted(set(notes)) == ["w1", "w2", "w3"] and len(notes) == 8
     again = run(s, conn, isbns, cmd, workers=3)
-    assert again["books_to_visit"] == 0 and "nothing to do" in again["message"]
+    assert again["books_to_visit"] == 0 and "nichts zu tun" in again["message"]
 
 
 def test_session_stop_stops_all_and_resets_recent_not_found(setup, monkeypatch):
@@ -130,7 +130,7 @@ def test_report_in_cp1252_does_not_crash(setup, monkeypatch):
 
 
 def test_cli_rejects_dry_run_with_workers_and_sample_combo(setup):
-    from pipeline.cli import main
+    from bild_service.cli import main
     s, conn, isbns, _ = setup
     f = write(Path(s.root) / "e.txt", "\n".join(isbns))
     assert main(["--root", str(s.root), "discover-vlbtix", "--isbn-file", str(f), "--workers", "2", "--dry-run"]) == 1

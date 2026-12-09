@@ -1,0 +1,7 @@
+# Build context is the repository root: send only what the image needs (no data, images, venv, config or secrets).
+*
+!deploy/featurestore/requirements.txt
+!src/api_service/__init__.py
+!src/api_service/__main__.py
+!src/api_service/featurestore/**
+**/__pycache__

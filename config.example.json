@@ -14,5 +14,15 @@
   "vlbtix_search_url_template": "https://www.vlbtix.de/app/products?qp={qp}",
   "vlbtix_search_backlist_fallback": true,
   "vlbtix_profile_dir": ".auth/vlbtix_profile",
-  "vlbtix_page_interval_s": 3.0
+  "vlbtix_page_interval_s": 3.0,
+
+  "gemini_enabled": false,
+  "gemini_permission_reference": "",
+  "gemini_allow_unattended": false,
+  "gemini_model": "gemini-2.5-flash-lite",
+  "gemini_backend": "developer",
+
+  "ocr_engine": "rapidocr",
+  "ocr_workers": 2,
+  "gemini_mode": "off"
 }

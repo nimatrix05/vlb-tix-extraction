@@ -6,11 +6,11 @@ import json
 import pytest
 
 from conftest import ISBN_A, ISBN_B, ISBN_C
-from pipeline.batches import prepare_batch
-from pipeline.dataset import export_dataset
-from pipeline.features import build_features
-from pipeline.quality import parse_event_date, quality_v2
-from pipeline.results import import_results
+from bild_service.batches import prepare_batch
+from bild_service.dataset import export_dataset
+from bild_service.features import build_features
+from bild_service.quality import parse_event_date, quality_v2
+from bild_service.results import import_results
 from test_batches_results_taxonomy import rec, results_file, with_images  # noqa: F401  (fixture)
 
 

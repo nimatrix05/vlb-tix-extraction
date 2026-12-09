@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "katalogprodukt-v2.schema.json",
+  "title": "Katalogprodukt (Buchausgabe) - Rohdaten des Bild-Workflows, jede Angabe einmal",
+  "description": "Eine Datei je Buchausgabe. Ein Befund je Quelle, Attribut und Wert, mit allen Methoden, die ihn gefunden haben (found_by). Was die uebergeordnete Ebene traegt, wird nicht wiederholt; leere Felder entfallen. Siehe docs/datenvertrag_katalogprodukt.md.",
+  "type": "object",
+  "required": ["schema_version", "export", "product", "captures", "sources", "page_data"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"const": "katalogprodukt-v2"},
+    "export": {
+      "type": "object",
+      "required": ["created_at", "all_versions"],
+      "additionalProperties": false,
+      "properties": {"created_at": {"type": "string"}, "all_versions": {"type": "boolean"}}
+    },
+    "product": {
+      "type": "object",
+      "required": ["isbn13"],
+      "propertyNames": {"not": {"enum": ["ean"]}},
+      "properties": {
+        "isbn13": {"type": "string", "pattern": "^97[89][0-9]{10}$"},
+        "isbn10": {"type": "string", "pattern": "^[0-9]{9}[0-9X]$"},
+        "asin": {"type": "string"},
+        "vlbtix_product_id": {"type": "string", "pattern": "^[0-9a-f]{16,}$"},
+        "title": {"type": "string"},
+        "author": {"type": "string"},
+        "publisher": {"type": "string"},
+        "publication_date": {"type": "string"},
+        "vlbtix_info": {"type": "object", "propertyNames": {"not": {"enum": ["isbn13"]}}},
+        "vlbtix_lookup": {"type": "object", "propertyNames": {"not": {"enum": ["isbn13"]}}}
+      }
+    },
+    "captures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["capture_id", "captured_at"],
+        "additionalProperties": false,
+        "properties": {
+          "capture_id": {"type": "integer"},
+          "captured_at": {"type": "string"},
+          "method": {"type": "string"},
+          "capture_date": {"type": ["string", "null"]},
+          "product_page": {"type": ["string", "null"]},
+          "sections": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source_key", "source_type", "findings"],
+        "additionalProperties": false,
+        "properties": {
+          "source_key": {"type": "string", "pattern": "^(bild|seite):"},
+          "source_type": {"type": "string"},
+          "image_id": {"type": "string"},
+          "image_key": {"type": ["string", "null"]},
+          "image_missing": {"const": true},
+          "capture_id": {"type": "integer"},
+          "source_url": {"type": ["string", "null"]},
+          "source_page": {"type": ["string", "null"]},
+          "local_path": {"type": "string"},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "width": {"type": "integer"},
+          "height": {"type": "integer"},
+          "format": {"type": "string"},
+          "bytes": {"type": "integer"},
+          "downloaded_at": {"type": "string"},
+          "rights_note": {"type": "string"},
+          "analysis_status": {"type": "string"},
+          "section": {"type": "string"},
+          "storage_ref": {"type": "string"},
+          "archive_status": {"enum": ["archived", "present", "missing", "hash_mismatch", "not_archived"]},
+          "captures": {"type": "array", "items": {"type": "integer"}},
+          "filter_decisions": {"type": "array", "items": {"type": "object"}},
+          "ocr": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {"not": {"enum": ["blocks_json", "sha256"]}},
+              "properties": {"blocks": {"type": "array"}, "full_text": {"type": "string"},
+                             "word_count": {"type": "integer"}}
+            }
+          },
+          "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}},
+          "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}}
+        }
+      }
+    },
+    "page_data": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "previews": {"type": "array", "items": {"type": "object", "propertyNames": {"not": {"enum": ["isbn13"]}}}},
+        "related_products": {"type": "array",
+                             "items": {"type": "object", "propertyNames": {"not": {"enum": ["isbn13"]}}}}
+      }
+    }
+  },
+  "$defs": {
+    "check": {
+      "description": "Eine Auswertung, die das Bild durchlaufen hat. result: no_findings, unreadable, no_accounts.",
+      "type": "object",
+      "required": ["extraction_method", "method_version"],
+      "properties": {
+        "extraction_method": {"enum": ["ocr_rule", "gemini", "page_structure", "llm_manual"]},
+        "method_version": {"type": "string"},
+        "current_version": {"type": "boolean"},
+        "result": {"type": "string"},
+        "image_type": {"type": ["string", "null"]},
+        "word_count": {"type": ["integer", "null"]}
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["attribute", "value", "found_by"],
+      "additionalProperties": false,
+      "properties": {
+        "attribute": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,79}$"},
+        "value": true,
+        "found_by": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/entry"}}
+      }
+    },
+    "entry": {
+      "description": "Eine gespeicherte Rohbeobachtung. Fehlende Felder: Wert der Quelle bzw. des Befunds, sonst leer.",
+      "type": "object",
+      "required": ["extraction_method", "method_version", "obs_key"],
+      "additionalProperties": false,
+      "properties": {
+        "extraction_method": {"enum": ["ocr_rule", "gemini", "page_structure", "llm_manual"]},
+        "method_version": {"type": "string"},
+        "current_version": {"type": "boolean"},
+        "value": true,
+        "raw_text": {"type": ["string", "null"]},
+        "evidence": true,
+        "evidence_type": {"enum": ["visual_observation", "visible_text", "interpretation", null]},
+        "reference_level": {"type": ["string", "null"]},
+        "applies_to_current_book": {"type": ["integer", "boolean", "null"]},
+        "ambiguity": {"type": ["string", "null"]},
+        "source_available_at": {"type": ["string", "null"]},
+        "collected_at": {"type": ["string", "null"]},
+        "review_status": {"type": "string"},
+        "created_at": {"type": "string"},
+        "obs_key": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "sha256": {"type": ["string", "null"]},
+        "capture_id": {"type": ["integer", "null"]},
+        "source_type": {"type": "string"},
+        "source_id": {"type": ["string", "null"]},
+        "source_url": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

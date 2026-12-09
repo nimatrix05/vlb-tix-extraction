@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from pipeline.cli import build_parser
-from pipeline.evidence import push_store as ps
-from pipeline.evidence import runbook as rb
-from pipeline.evidence.captures import record_capture
-from pipeline.evidence.ocr import FakeEngine
-from pipeline.isbn import make_isbn13
+from bild_service.cli import build_parser
+from bild_service.evidence import push_store as ps
+from bild_service.evidence import runbook as rb
+from bild_service.evidence.captures import record_capture
+from bild_service.evidence.ocr import FakeEngine
+from bild_service.isbn import make_isbn13
 from test_evidence import add_image
 from test_push_store import FakeStore, client
 from test_testbook import FakeGemini, tproj  # noqa: F401  (tproj is a fixture)
@@ -77,26 +77,26 @@ def test_resolve_ids(project):
     s, conn = project
     assert rb.resolve_ids(conn, asin="3498007122") == ("9783498007126", "3498007122")
     assert rb.resolve_ids(conn, isbn="978-3-498-00712-6") == ("9783498007126", None)   # ASIN never invented
-    with pytest.raises(ValueError, match="not an ISBN-10"):
+    with pytest.raises(ValueError, match="keine ISBN-10"):
         rb.resolve_ids(conn, asin="B0ABCDEFGH")
     conn.execute("INSERT INTO books(book_id, isbn13, asin, status, created_at, updated_at) VALUES (?,?,?,?,?,?)",
                  ("bk_" + E, E, "B0ABCDEFGH", "new", TODAY, TODAY))
     assert rb.resolve_ids(conn, asin="b0abcdefgh") == (E, "B0ABCDEFGH")              # e-book ASIN via the list
     assert rb.resolve_ids(conn, isbn=E) == (E, "B0ABCDEFGH")
-    with pytest.raises(ValueError, match="belongs to ISBN"):
+    with pytest.raises(ValueError, match="gehört zur ISBN"):
         rb.resolve_ids(conn, asin="3498007122", isbn=E)
-    with pytest.raises(ValueError, match="10 letters"):
+    with pytest.raises(ValueError, match="10 Buchstaben"):
         rb.resolve_ids(conn, asin="123")
 
 
 def test_ensure_book_fills_only_empty_fields(project):
     s, conn = project
     a, notes = rb.ensure_book(conn, E, A, {"title": None, "author": "Autorin T"})
-    assert a == A and notes == ["added to your book list"]
+    assert a == A and notes == ["zu Ihrer Buchliste hinzugefügt"]
     a, notes = rb.ensure_book(conn, E, "3498007122", {"title": "Testtitel", "author": "Someone Else"})
     row = conn.execute("SELECT asin, title, author FROM books WHERE isbn13=?", (E,)).fetchone()
     assert a == A and tuple(row) == (A, "Testtitel", "Autorin T")                     # nothing overwritten
-    assert any("differs" in n for n in notes) and any("title" in n for n in notes)
+    assert any("weicht" in n for n in notes) and any("title" in n for n in notes)
 
 
 def test_run_book_from_asin_to_store(rproj):
@@ -117,7 +117,7 @@ def test_run_book_from_asin_to_store(rproj):
     asked = {r_[0] for r_ in conn.execute("SELECT i.isbn13 FROM api_usage u JOIN images i ON i.sha256=u.sha256")}
     assert read == {E} and asked == {E}
     t = r["summary_text"]
-    assert f"ASIN {A}" in t and "Testtitel" in t and "AFTER release" in t and "img_002" in t
+    assert f"ASIN {A}" in t and "Testtitel" in t and "NACH dem Erscheinen" in t and "img_002" in t
     assert "OCR + Gemini" in t and f"http://store.test:8000/v1/books/{A}/evidence" in t
     assert (s.path(s.outputs_dir) / "run_book").glob("run_book_*.txt")
 
@@ -125,7 +125,7 @@ def test_run_book_from_asin_to_store(rproj):
     fake2, disc2 = FakeStore(), Discover()
     r2 = run(s, conn, fake2, disc2, asin=A)
     assert disc2.calls == 0 and r2["status"] == "stored" and r2["push_this_book"]["new"] == 0
-    assert "already visited today" in r2["summary_text"]
+    assert "heute schon besucht" in r2["summary_text"]
     # --force-visit: a new visit (second capture) even on the same day
     disc3 = Discover()
     disc3.calls = 1                                             # images exist already -> duplicates
@@ -139,7 +139,7 @@ def test_title_search_path(rproj):
     s, conn = rproj
     r = run(s, conn, query="Testtitel Autorin T", pick=1)
     assert r["status"] == "stored" and r["isbn13"] == E and r["asin"] is None
-    assert "ASIN (none" in r["summary_text"]
+    assert "ASIN (keine" in r["summary_text"]
 
 
 def test_no_token_stops_before_scraping(rproj, monkeypatch):
@@ -153,7 +153,7 @@ def test_no_token_stops_before_scraping(rproj, monkeypatch):
 
 def test_expired_login_stops_cleanly(rproj):
     s, conn = rproj
-    disc = Discover(stopped="VLB-TIX session expired or not logged in. Re-authenticate: python -m pipeline vlbtix-login")
+    disc = Discover(stopped="VLB-TIX session expired or not logged in. Re-authenticate: python -m bild_service vlbtix-login")
     r = run(s, conn, disc=disc, asin=A)
     assert r["status"] == "needs_login" and "vlbtix-login" in r["summary_text"]
     assert conn.execute("SELECT COUNT(*) FROM ocr_results").fetchone()[0] == 0
@@ -170,7 +170,7 @@ def test_store_refuses_token_facts_stay_queued(rproj):
     pytest.importorskip("google.genai")
     s, conn = rproj
     r = run(s, conn, FakeStore(status=401), asin=A)
-    assert r["status"] == "extracted_not_stored" and "Stored    NO" in r["summary_text"]
+    assert r["status"] == "extracted_not_stored" and "Gespeichert NEIN" in r["summary_text"]
     assert conn.execute("SELECT COUNT(*) FROM observations WHERE isbn13=? AND extraction_method='ocr_rule'",
                         (E,)).fetchone()[0] > 0                    # extraction kept
     r2 = run(s, conn, FakeStore(), asin=A)                          # store back: the queued facts go out
@@ -194,8 +194,8 @@ def test_cli_parses_run_book():
 
 
 # ------------------------------------------------------------------------------------------------ fixes 04.12.
-from pipeline.evidence.observations import Lexicon, observe_pages  # noqa: E402
-from pipeline.sources import vlbtix_playwright as vp  # noqa: E402
+from bild_service.evidence.observations import Lexicon, observe_pages  # noqa: E402
+from bild_service.sources import vlbtix_playwright as vp  # noqa: E402
 
 PREMIUM_CARD = ("Position 1\nZum Premium-Zugang\nHaltet euch fest\nRoman\nvon Mareike Fallwickl\nRowohlt\n"
                 "HardcoverText400 Seiten\nMarketing\nNotizen hinzufügen\nEUR 24,00\nET: 06.10.2026\n978-3-498-00712-6\n"
@@ -217,7 +217,7 @@ def test_wrong_title_is_repaired(project):
                  ("bk_" + E, E, "Zum Premium-Zugang", "new", TODAY, TODAY))
     _, notes = rb.ensure_book(conn, E, None, {"title": "Zum Premium-Zugang"})   # junk from the card: not written
     assert conn.execute("SELECT title FROM books WHERE isbn13=?", (E,)).fetchone()[0] is None
-    assert any("wrong title" in n for n in notes)
+    assert any("falschen Titel" in n for n in notes)
     rb.ensure_book(conn, E, None, {"title": "Testtitel"})
     assert conn.execute("SELECT title FROM books WHERE isbn13=?", (E,)).fetchone()[0] == "Testtitel"
 
@@ -229,7 +229,7 @@ def test_run_book_repairs_wrong_title_from_card(rproj):
                  "VALUES (?,?,?,?,?,?,?)", ("bk_" + E, E, A, "Zum Premium-Zugang", "new", TODAY, TODAY))
     r = run(s, conn, asin=A)
     assert conn.execute("SELECT title FROM books WHERE isbn13=?", (E,)).fetchone()[0] == "Testtitel"
-    assert "wrong title" in r["summary_text"] and "Testtitel" in r["summary_text"]
+    assert "falschen Titel" in r["summary_text"] and "Testtitel" in r["summary_text"]
 
 
 def test_section_of_preview_or_other_product_is_the_top_heading():
@@ -286,6 +286,12 @@ def test_pages_v2_clean_sections_and_dated_previews(project):
     assert [p[1] for p in prev] == ["2026-09-24", "2026-11-12"]               # dated by the preview itself
     assert all(p[2] for p in prev) and "233 Produkte" in prev[1][3]
     # 'Alte Vorschau' was seen on a day without a visit -> not dated back to another visit
+    import shutil
+    from conftest import ROOT
+    from bild_service.evidence.push_store import build_coverage
+    shutil.copytree(ROOT / "config", s.root / "config")
+    cov = build_coverage(conn, s)[0]["sections"]
+    assert set(cov) == {"Bühne", "Enthalten in Vorschauen"}                   # coverage cleaned the same way
 
 
 def test_lexicon_v3_finds_the_missed_marketing_words():
@@ -302,3 +308,201 @@ def test_lexicon_v3_finds_the_missed_marketing_words():
     assert ("advertising_channel", "search_ads") in ads and ("social_platform_mention", "google") not in ads
     ev = {(a, v) for a, v, _, _ in lex.match("Stapelkreuz, Live-Talk mit der Autorin, Frankfurter Buchmesse")}
     assert {("pos_material", "stapelkreuz"), ("event_mention", "live_event"), ("event_mention", "buchmesse")} <= ev
+
+
+# The real single-hit page as VLB-TIX showed it (logs\vlbtix_debug, 04.12.2026); account box anonymised.
+ONE_HIT_PAGE = """Zum Premium-Zugang
+Muster Verlagsservice GbR
+someone@example.com
+Hilfe
+Kategorie
+Produkte finden
+Vorschauen finden
+Titelsuche
+inkl. Backlist-Titel
+Merklisten
+Notizen
+1 Treffer
+Erscheinungstermin
+Produktform
+Titel
+Urheber*in
+Relevanz
+Position 1
+Der Nachbar
+
+von Sebastian Fitzek, gelesen von Simon Jäger
+
+Argon
+Audio-DiscMP3Hörbuch1 Disc8 Stunden
+Notizen hinzufügen
+
+EUR 12,00
+
+ET: 30.12.2026
+
+978-3-8398-9802-4
+ Lieferbar
+
+Keine Sortierung
+Menge\tDispoliste\tKommentar
+Speichern
+
+VLB-TIX UI: v0.1.270+52786d79"""
+
+
+def test_single_hit_page_header_is_not_the_card():
+    h = vp.search_hit({"ean": "9783839898024", "text": ONE_HIT_PAGE})
+    assert h["title"] == "Der Nachbar" and h["author"] == "Sebastian Fitzek" and h["publisher"] == "Argon"
+    assert h["release_date"] == "30.12.2026" and h["form"] == "Hörbuch"
+    assert "Muster Verlagsservice GbR" in h["not_titles"] and "Zum Premium-Zugang" in h["not_titles"]
+    assert not any("@" in x for x in h["not_titles"]) and "example.com" not in h["text"]   # e-mail never kept
+
+
+def test_run_book_repairs_company_name_title(rproj):
+    pytest.importorskip("google.genai")
+    s, conn = rproj
+    conn.execute("INSERT INTO books(book_id, isbn13, asin, title, status, created_at, updated_at) "
+                 "VALUES (?,?,?,?,?,?,?)", ("bk_" + E, E, A, "Muster Verlagsservice GbR", "new", TODAY, TODAY))
+    card = dict(HIT, not_titles=["Zum Premium-Zugang", "Muster Verlagsservice GbR", "Hilfe"])
+    r = rb.run_book(conn, s, asin=A, searcher=lambda st, q: [card], discoverer=Discover(), gemini_confirmed=True,
+                    store_client=client(FakeStore()), today=TODAY,
+                    extraction_kwargs={"ocr_engine": FakeEngine(), "gemini_client": FakeGemini()})
+    assert conn.execute("SELECT title FROM books WHERE isbn13=?", (E,)).fetchone()[0] == "Testtitel"
+    assert "Muster Verlagsservice GbR" in r["summary_text"] and "falschen Titel" in r["summary_text"]
+    # a real title from the book list is never replaced by the card
+    conn.execute("UPDATE books SET title='Titel aus der Liste' WHERE isbn13=?", (E,))
+    rb.run_book(conn, s, asin=A, searcher=lambda st, q: [card], discoverer=Discover(), gemini_confirmed=True,
+                store_client=client(FakeStore()), today=TODAY,
+                extraction_kwargs={"ocr_engine": FakeEngine(), "gemini_client": FakeGemini()})
+    assert conn.execute("SELECT title FROM books WHERE isbn13=?", (E,)).fetchone()[0] == "Titel aus der Liste"
+
+
+# The card from the screenshot (VLB-TIX, 08.12.2026): an orange badge above the title.
+BADGE_CARD = """Position 1
+Werbeschwerpunkt
+Haltet euch fest
+Ein feministischer Gesellschaftsroman über Freundschaft und die gelebte Utopie einer Wahlfamilie
+
+von Mareike Fallwickl
+
+Rowohlt
+Hardcover, mit Schutzumschlag, Text, 432 Seiten
+Marketing
+Notizen hinzufügen
+
+EUR 24,00
+
+ET: 06.10.2026
+
+978-3-498-00712-6
+ Lieferbar"""
+
+
+def test_badge_above_title_is_a_badge_not_the_title():
+    h = vp.search_hit({"ean": "9783498007126", "text": BADGE_CARD})
+    assert h["title"] == "Haltet euch fest" and h["badges"] == ["Werbeschwerpunkt"]
+    assert h["author"] == "Mareike Fallwickl" and h["publisher"] == "Rowohlt" and h["form"] == "Hardcover"
+    for b in ("Weltbestseller", "Trendthema", "SPIEGEL-Bestseller"):
+        assert vp.search_hit({"ean": "9783498007126", "text": BADGE_CARD.replace("Werbeschwerpunkt", b)})["badges"] == [b]
+    new = BADGE_CARD.replace("Werbeschwerpunkt", "Herbst-Highlight 2026")          # unknown label, but the card
+    h1 = vp.search_hit({"ean": "9783498007126", "text": new})                     # has title + subtitle after it
+    assert h1["title"] == "Haltet euch fest" and h1["badges"] == ["Herbst-Highlight 2026"]
+    no_sub = new.replace("Ein feministischer Gesellschaftsroman über Freundschaft und die gelebte Utopie einer "
+                         "Wahlfamilie\n", "")
+    assert vp.search_hit({"ean": "9783498007126", "text": no_sub})["title"] == "Herbst-Highlight 2026"  # can't tell
+    h2 = vp.search_hit({"ean": "9783498007126", "text": no_sub}, extra_badges=["Herbst-Highlight 2026"])
+    assert h2["title"] == "Haltet euch fest"                                      # ... unless added in config.json
+    assert not vp.is_card_badge("Neue Wege") and vp.is_card_badge("werbeschwerpunkt")
+
+
+# labels found as the first card line in 2,922 saved VLB-TIX cards (PC database, 09.12.2026)
+SEEN_LABELS = ("Spitzentitel", "Bestseller", "Schwerpunkttitel", "Presseschwerpunkt", "Empfehlungstitel",
+               "Weltbestseller", "Trendthema", "Werbeschwerpunkt", "TikTok", "Bestsellerautor*in", "Geschenkbuch",
+               "Buch zum Film", "Bereits angeboten", "Preisgekrönt", "Sonderausgabe", "Neuauflage", "Sonderpreis")
+
+SERIES_CARD = """Position 1
+Spitzentitel
+Im Morgengrauen (Art Mayer-Serie 4)
+Thriller | Der neue Thriller von Bestsellerautor Marc Raabe
+
+von Marc Raabe
+
+Art Mayer-Serie · Band 4
+
+Ullstein
+HardcoverText400 Seiten
+Marketing
+Werbemittel
+
+EUR 24,00
+
+ET: 28.05.2026
+
+978-3-86493-365-3
+ Lieferbar"""
+
+
+def test_labels_seen_on_vlbtix_cards_are_never_the_title():
+    no_sub = BADGE_CARD.replace("Ein feministischer Gesellschaftsroman über Freundschaft und die gelebte Utopie "
+                                "einer Wahlfamilie\n", "")            # hardest case: no subtitle after the title
+    for label in SEEN_LABELS:
+        for card in (BADGE_CARD, no_sub):
+            h = vp.search_hit({"ean": "9783498007126", "text": card.replace("Werbeschwerpunkt", label)})
+            assert h["title"] == "Haltet euch fest" and h["badges"] == [label], (label, h["title"])
+    two = BADGE_CARD.replace("Werbeschwerpunkt", "Spitzentitel\nBestsellerautor*in")
+    assert vp.search_hit({"ean": "9783498007126", "text": two})["badges"] == ["Spitzentitel", "Bestsellerautor*in"]
+
+
+def test_series_line_is_never_the_publisher():
+    h = vp.search_hit({"ean": "9783864933653", "text": SERIES_CARD})
+    assert (h["title"], h["author"], h["publisher"], h["form"]) == (
+        "Im Morgengrauen (Art Mayer-Serie 4)", "Marc Raabe", "Ullstein", "Hardcover")
+    assert vp.parse_product_card(SERIES_CARD, "x")["publisher"] == "Ullstein"        # related-product cards too
+    for line in ("Art Mayer-Serie · Band 4", "Die Chroniken · Band 2.5", "Khyona · Teil 1"):
+        assert vp.is_series_line(line), line
+    for line in ("Ullstein extra", "Rowohlt Hardcover", "more ein Imprint von Aufbau Verlage GmbH & Co. KG", ""):
+        assert not vp.is_series_line(line), line
+
+
+def test_wrong_title_and_series_publisher_stored_earlier_are_repaired(rproj):
+    s, conn = rproj
+    conn.execute("INSERT INTO books(book_id, isbn13, asin, title, publisher, status, created_at, updated_at) "
+                 "VALUES (?,?,?,?,?,?,?,?)", ("bk_" + E, E, A, "Sonderausgabe", "Art Mayer-Serie · Band 4", "new",
+                                               TODAY, TODAY))
+    asin, notes = rb.ensure_book(conn, E, A, {"title": "Testtitel", "publisher": "Ullstein"})
+    row = conn.execute("SELECT title, publisher FROM books WHERE isbn13=?", (E,)).fetchone()
+    assert tuple(row) == ("Testtitel", "Ullstein") and asin == A
+    assert any("falschen Titel 'Sonderausgabe'" in n for n in notes) and any("falschen Verlag" in n for n in notes)
+    rb.ensure_book(conn, E, A, {"title": "Anderer Titel", "publisher": "Art Mayer-Serie · Band 4"})
+    assert tuple(conn.execute("SELECT title, publisher FROM books WHERE isbn13=?", (E,)).fetchone()) == (
+        "Testtitel", "Ullstein")                                      # good values are never overwritten
+
+
+def test_run_book_saves_badge_as_fact_and_repairs_badge_title(rproj):
+    pytest.importorskip("google.genai")
+    s, conn = rproj
+    conn.execute("INSERT INTO books(book_id, isbn13, asin, title, status, created_at, updated_at) "
+                 "VALUES (?,?,?,?,?,?,?)", ("bk_" + E, E, A, "Werbeschwerpunkt", "new", TODAY, TODAY))
+    card = dict(HIT, badges=["Werbeschwerpunkt"], not_titles=[])
+    fake = FakeStore()
+    r = rb.run_book(conn, s, asin=A, searcher=lambda st, q: [card], discoverer=Discover(), gemini_confirmed=True,
+                    store_client=client(fake), today=TODAY,
+                    extraction_kwargs={"ocr_engine": FakeEngine(), "gemini_client": FakeGemini()})
+    assert conn.execute("SELECT title FROM books WHERE isbn13=?", (E,)).fetchone()[0] == "Testtitel"
+    row = conn.execute("SELECT value_json, capture_id, method_version FROM observations WHERE isbn13=? AND "
+                       "attribute='vlbtix_highlight'", (E,)).fetchone()
+    assert row and row[0] == '"Werbeschwerpunkt"' and row[1] and row[2] == "cards-v1"
+    assert "VLB-TIX-Hervorhebung: Werbeschwerpunkt" in r["summary_text"] and r["badges"] == ["Werbeschwerpunkt"]
+    sent = [f for c in fake.calls if c[1] == "/v1/observations:batch" for f in c[2]["observations"]]
+    assert any(f["attribute"] == "vlbtix_highlight" for f in sent)
+
+
+def test_lexicon_v4_marketing_buzzwords():
+    import yaml
+    from conftest import ROOT
+    lex = Lexicon(yaml.safe_load((ROOT / "config" / "ocr_lexicon.yaml").read_text(encoding="utf-8")))
+    got = {(a, v) for t in ("WERBESCHWERPUNKT", "Der Weltbestseller", "Trendthema: Ost und West", "Geheimtipp")
+           for a, v, _, _ in lex.match(t)}
+    assert {("marketing_buzzword", "werbeschwerpunkt"), ("marketing_buzzword", "weltbestseller"),
+            ("marketing_buzzword", "trendthema"), ("marketing_buzzword", "geheimtipp")} <= got

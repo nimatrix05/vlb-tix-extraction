@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from pipeline.isbn import make_isbn13  # noqa: E402
+from bild_service.isbn import make_isbn13  # noqa: E402
 
 BOOKS = [
     ("Der stille Fluss", "Fiktiv Verlag", ["front_cover", "event_poster"]),

@@ -4,10 +4,10 @@ import pytest
 from PIL import Image
 
 from conftest import ISBN_A, ISBN_B, image_bytes, public_resolver, write
-from pipeline.books import import_books
-from pipeline.collector import collect, import_local_images, reset_failed
-from pipeline.images import InvalidImageError, validate_image
-from pipeline.sources.url_manifest import import_url_manifest
+from bild_service.books import import_books
+from bild_service.collector import collect, import_local_images, reset_failed
+from bild_service.images import InvalidImageError, validate_image
+from bild_service.sources.url_manifest import import_url_manifest
 
 BASE = "https://img.example.com"
 
@@ -99,7 +99,7 @@ def test_redirect_loop_and_size_limit(project, tmp_path):
     rep = run(s, conn, handler)
     errs = [r[0] for r in conn.execute("SELECT last_error FROM image_sources ORDER BY source_id")]
     assert rep["rejected"] == 2
-    assert "redirect" in errs[0] and ("size" in errs[1] or "large" in errs[1])
+    assert "Weiterleitung" in errs[0] and ("Größe" in errs[1] or "groß" in errs[1])
 
 
 def test_resume_after_interruption(project, tmp_path):
@@ -130,17 +130,17 @@ def test_validation_rejects_corrupt_tiny_bomb_and_format(project, tmp_path):
     s, _ = project
     p = tmp_path / "x"
     p.write_bytes(b"not an image" * 100)
-    with pytest.raises(InvalidImageError, match="corrupt"):
+    with pytest.raises(InvalidImageError, match="beschädigt"):
         validate_image(p, s)
     p.write_bytes(image_bytes(size=(20, 20)))
-    with pytest.raises(InvalidImageError, match="too small"):
+    with pytest.raises(InvalidImageError, match="zu klein"):
         validate_image(p, s)
     good = image_bytes(size=(300, 300))
     p.write_bytes(good[: len(good) // 2])
     with pytest.raises(InvalidImageError):
         validate_image(p, s)
     Image.new("RGB", (100, 100)).save(p, "BMP")
-    with pytest.raises(InvalidImageError, match="unsupported"):
+    with pytest.raises(InvalidImageError, match="nicht unterstützt"):
         validate_image(p, s)
     s.max_pixels = 10_000
     p.write_bytes(image_bytes(size=(1000, 1000)))

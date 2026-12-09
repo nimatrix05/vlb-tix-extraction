@@ -1,20 +1,20 @@
-# Handover for teammates (state: 18.11.2026)
+# Übergabe für Teammitglieder (Stand: 18.11.2026)
 
-This repository contains the **image** part of the VLB-TIX feature project. Text extraction (blurbs, descriptions,
-metadata text) is a separate part that should plug into the same data model, so the feature dictionary can combine
-both. Full command reference: `README.md`.
+Dieses Repository enthält den **Bild**-Teil des VLB-TIX-Merkmalsprojekts. Die Textextraktion (Klappentexte,
+Beschreibungen, Metadatentexte) ist ein eigener Teil, der an dasselbe Datenmodell andocken soll, damit das
+Merkmalsverzeichnis beides verbinden kann. Vollständige Befehlsreferenz: `README.md`.
 
-## What is NOT in git (and why)
+## Was NICHT in git ist (und warum)
 
-| Not in git | Reason | How to get it |
+| Nicht in git | Grund | Wie man es bekommt |
 |---|---|---|
-| `data/` (SQLite DB, downloaded images) | licensed VLB-TIX images, large | shared drive copy of `data/pipeline.db` (images only if needed and approved) |
-| `outputs/`, `batches/`, `chatgpt_results/` | generated files / extraction results | shared drive (Excel reports) |
-| `*.xlsx` (e.g. Weekly Book Release) | internal order and forecast data | ask the project owner |
-| `config.json` | local settings incl. permission reference | copy `config.example.json` -> `config.json` |
-| `.auth/` | personal VLB-TIX browser session | never share - log in yourself (`vlbtix-login`) |
+| `data/` (SQLite-DB, heruntergeladene Bilder) | lizenzierte VLB-TIX-Bilder, groß | Kopie von `data/pipeline.db` auf dem gemeinsamen Laufwerk (Bilder nur bei Bedarf und mit Freigabe) |
+| `outputs/`, `batches/`, `chatgpt_results/` | erzeugte Dateien / Extraktionsergebnisse | gemeinsames Laufwerk (Excel-Berichte) |
+| `*.xlsx` (z. B. Weekly Book Release) | interne Bestell- und Prognosedaten | bei der Projektverantwortlichen anfragen |
+| `config.json` | lokale Einstellungen inkl. Freigabereferenz | `config.example.json` -> `config.json` kopieren |
+| `.auth/` | persönliche VLB-TIX-Browsersitzung | nie weitergeben - selbst anmelden (`vlbtix-login`) |
 
-## Setup (Windows CMD)
+## Einrichtung (Windows-CMD)
 
 ```cmd
 git clone <repo-url> vlb.tix
@@ -26,44 +26,52 @@ copy config.example.json config.json
 python -m pytest -q
 ```
 
-Put the shared `pipeline.db` into `data\` to work with the real books, findings and features.
+Die gemeinsame `pipeline.db` nach `data\` legen, um mit den echten Büchern, Befunden und Merkmalen zu arbeiten.
+Den Bild-Workflow als Docker-Container betreiben: `deploy/bild/README.md`.
+In die zentrale MariaDB schreibt der Workflow nur über den DB-Dienst (`send-db`, README Abschnitt 4.18); dafür
+braucht jede Person den Schlüssel `BAI_KEY_BILD_EXTRAKTION` als Umgebungsvariable (nie in git oder `config.json`).
 
-## How the image part works
+## Wie der Bild-Teil funktioniert
 
 ```
-Weekly Excel -> import-books -> books
-sample-books (stratified 500) -> discover-vlbtix --sample -> images (+ VLB-TIX relations, series, previews)
-prepare-batch -> LLM extraction (ChatGPT / Claude) -> import-results -> extractions + findings
-export-findings / import-taxonomy / apply-review -> categories (taxonomy v3.6: 15 categories, 59 subcategories)
-build-features -> feature_dictionary.xlsx + model_features_*.csv (65 features per book, with timestamps)
+Wöchentliche Excel-Liste -> import-books -> books
+sample-books (geschichtet, 500) -> discover-vlbtix --sample -> Bilder (+ VLB-TIX-Verknüpfungen, Reihen, Vorschauen)
+prepare-batch -> LLM-Extraktion (ChatGPT / Claude) -> import-results -> extractions + findings
+export-findings / import-taxonomy / apply-review -> Kategorien (Taxonomie v3.6: 15 Kategorien, 59 Unterkategorien)
+build-features -> feature_dictionary.xlsx + model_features_*.csv (65 Merkmale pro Buch, mit Zeitstempeln)
 ```
 
-Key tables (`src/pipeline/db.py`):
+Wichtige Tabellen (`src/bild_service/db.py`):
 
-- `books` (isbn13 = EAN is the key everywhere), `book_vlbtix_info`, `product_relations`, `preview_memberships`
-- `images`, `extractions` (one per image and import), `findings` (isbn13, image_id, attribute, value, evidence, evidence_type)
-- `taxonomy_versions`, `attribute_mappings` (attribute -> category/subcategory)
-- `feature_runs`, `book_features` (value + first_seen_at / observed_at / extracted_at / computed_at per book and feature)
-- `sample_books` (the discovery sample; sales band used only for sampling and coverage reporting)
+- `books` (isbn13 = EAN ist überall der Schlüssel), `book_vlbtix_info`, `product_relations`, `preview_memberships`
+- `images`, `extractions` (eine pro Bild und Import), `findings` (isbn13, image_id, attribute, value, evidence,
+  evidence_type)
+- `taxonomy_versions`, `attribute_mappings` (Attribut -> Kategorie/Unterkategorie)
+- `feature_runs`, `book_features` (Wert + first_seen_at / observed_at / extracted_at / computed_at pro Buch und
+  Merkmal)
+- `sample_books` (die Discovery-Stichprobe; das Verkaufsband dient nur der Stichprobe und dem Abdeckungsbericht)
 
-## Where text extraction can plug in (suggestion)
+## Wo die Textextraktion andocken kann (Vorschlag)
 
-1. **Store text findings in the same shape** as image findings: `isbn13, source, attribute, value, evidence,
-   evidence_type`. Suggested new tables `text_sources` (where the text came from, when it was captured) and
-   `text_findings`, instead of forcing them into `findings` (which needs an image_id).
-2. **Reuse the attribute vocabulary** where meanings overlap (e.g. `bestseller_label`, `award_name`,
-   `review_quote`, `genre_label`, `target_audience_signal`, `series_label`) - see `outputs/category_list_v3.6.xlsx`
-   (tab "Attribute map") or `outputs/proposed_taxonomy_v3.json`.
-3. **Features**: each feature in `src/pipeline/features.py` lists the attributes it reads. Text findings can feed the
-   same features (e.g. `priority_level`, `is_debut`, `has_media_tie_in`) or new text-only features. Keep the same
-   rules: per-book value, `before_release` rating, timestamps of when the source was captured.
-4. **Before release**: record when the text was captured and, if available, when it was published - this is what
-   makes a feature usable for prediction.
-5. Add tests next to the existing ones (`tests/`), no network or paid API calls in tests.
+1. **Textbefunde in derselben Form speichern** wie Bildbefunde: `isbn13, source, attribute, value, evidence,
+   evidence_type`. Vorgeschlagen werden neue Tabellen `text_sources` (woher der Text kam, wann er erfasst wurde) und
+   `text_findings`, statt sie in `findings` zu zwängen (dort ist eine image_id Pflicht).
+2. **Den Attributwortschatz wiederverwenden**, wo sich Bedeutungen überschneiden (z. B. `bestseller_label`,
+   `award_name`, `review_quote`, `genre_label`, `target_audience_signal`, `series_label`) - siehe
+   `outputs/category_list_v3.6.xlsx` (Tabellenblatt „Attribute map") oder `outputs/proposed_taxonomy_v3.json`.
+3. **Merkmale**: Jedes Merkmal in `src/bild_service/features.py` nennt die Attribute, die es liest. Textbefunde können
+   dieselben Merkmale speisen (z. B. `priority_level`, `is_debut`, `has_media_tie_in`) oder neue, reine Textmerkmale.
+   Dieselben Regeln beibehalten: Wert pro Buch, Bewertung `before_release`, Zeitstempel, wann die Quelle erfasst
+   wurde.
+4. **Vor dem Erscheinen**: festhalten, wann der Text erfasst und, falls bekannt, wann er veröffentlicht wurde - erst
+   das macht ein Merkmal für Vorhersagen nutzbar.
+5. Tests neben den vorhandenen ergänzen (`tests/`), ohne Netzwerk und ohne bezahlte API-Aufrufe in Tests.
 
-## Conventions
+## Konventionen
 
-- Python 3.12, standard library + httpx, Pillow, openpyxl (Playwright only for the optional VLB-TIX collector).
-- No secrets in code or git; secrets only via environment variables. Never print tokens in logs.
-- CSV files use `;`. Excel output via `util.write_xlsx` (formatted, no formulas).
-- Work on a branch (`feature/text-extraction`) and open a pull request into `main`.
+- Python 3.12, Standardbibliothek + httpx, Pillow, openpyxl (Playwright nur für den optionalen VLB-TIX-Collector).
+- Alle Texte für Menschen (Anleitungen, Hilfe, Meldungen, Berichte) auf Deutsch; technische Namen (JSON-Felder,
+  Attribute, Statuscodes, Befehle, Endpunkte) und Code-Kommentare auf Englisch.
+- Keine Geheimnisse in Code oder git; Geheimnisse nur über Umgebungsvariablen. Tokens nie in Logs ausgeben.
+- CSV-Dateien nutzen `;`. Excel-Ausgabe über `util.write_xlsx` (formatiert, keine Formeln).
+- Auf einem Branch arbeiten (`feature/text-extraction`) und einen Pull Request nach `main` stellen.

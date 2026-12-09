@@ -1,0 +1,30 @@
+{
+  "concurrency": 2,
+  "min_request_interval_s": 1.0,
+  "max_download_bytes": 15728640,
+  "allowed_domains": [
+    "api.vlb.de"
+  ],
+  "vlbtix_live_enabled": false,
+  "vlbtix_permission_reference": "",
+  "vlbtix_allowed_page_domains": [
+    "vlbtix.de"
+  ],
+  "vlbtix_login_url": "https://www.vlbtix.de/",
+  "vlbtix_search_url_template": "https://www.vlbtix.de/app/products?qp={qp}",
+  "vlbtix_search_backlist_fallback": true,
+  "vlbtix_profile_dir": ".auth/vlbtix_profile",
+  "vlbtix_page_interval_s": 3.0,
+  "ocr_engine": "rapidocr",
+  "ocr_fallback": "",
+  "ocr_workers": 2,
+  "gemini_enabled": false,
+  "gemini_permission_reference": "",
+  "gemini_allow_unattended": false,
+  "gemini_backend": "developer",
+  "gemini_model": "gemini-3.5-flash-lite",
+  "gemini_price_in_per_mtok": 0.3,
+  "gemini_price_out_per_mtok": 2.5,
+  "gemini_mode": "off",
+  "gemini_spending_limit_usd": 1.0
+}

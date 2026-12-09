@@ -5,13 +5,13 @@ from collections import Counter
 import openpyxl
 import pytest
 
-from pipeline.batches import prepare_batch
-from pipeline.books import import_books
-from pipeline.cli import main
-from pipeline.collector import import_local_images
-from pipeline.db import now
-from pipeline.isbn import make_isbn13
-from pipeline.sampling import build_sample, parse_quotas, refresh_sample, sample_isbns, quarter_of
+from bild_service.batches import prepare_batch
+from bild_service.books import import_books
+from bild_service.cli import main
+from bild_service.collector import import_local_images
+from bild_service.db import now
+from bild_service.isbn import make_isbn13
+from bild_service.sampling import build_sample, parse_quotas, refresh_sample, sample_isbns, quarter_of
 
 from conftest import image_bytes
 
@@ -63,7 +63,7 @@ def test_same_seed_same_sample_and_no_silent_overwrite(listed):
     q = {"Top": 5, "Bad": 5}
     build_sample(conn, s, p, quotas=q, seed=1)
     first = sample_isbns(conn, "discovery")
-    with pytest.raises(ValueError, match="already exists"):
+    with pytest.raises(ValueError, match="gibt es schon"):
         build_sample(conn, s, p, quotas=q, seed=1)
     build_sample(conn, s, p, quotas=q, seed=1, replace=True)
     assert sample_isbns(conn, "discovery") == first

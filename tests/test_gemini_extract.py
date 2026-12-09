@@ -10,9 +10,9 @@ pytest.importorskip("google.genai")
 from google.genai import errors  # noqa: E402
 
 from conftest import ISBN_A, ISBN_B  # noqa: E402
-from pipeline.batches import prepare_batch  # noqa: E402
-from pipeline.gemini_extract import GeminiError, compare_extractions, make_client, run_extract  # noqa: E402
-from pipeline.results import import_results  # noqa: E402
+from bild_service.batches import prepare_batch  # noqa: E402
+from bild_service.gemini_extract import GeminiError, compare_extractions, make_client, run_extract  # noqa: E402
+from bild_service.results import import_results  # noqa: E402
 from test_batches_results_taxonomy import rec, results_file, with_images  # noqa: E402,F401
 
 
@@ -67,7 +67,7 @@ def fake(**kw):
 def test_disabled_by_default_and_needs_permission(with_images):
     s, conn = with_images
     prepare_batch(conn, s, books=2)
-    with pytest.raises(GeminiError, match="disabled"):
+    with pytest.raises(GeminiError, match="ausgeschaltet"):
         run_extract(conn, s, batches=["batch_001"], client=fake())
     s.gemini_enabled = True
     with pytest.raises(GeminiError, match="permission"):
@@ -148,7 +148,7 @@ def test_make_client_requires_env_key(project, monkeypatch):
 
 
 def test_config_json_accepts_gemini_keys(tmp_path):
-    from pipeline.config import load_settings
+    from bild_service.config import load_settings
     (tmp_path / "config.json").write_text('{"gemini_enabled": false, "gemini_model": "gemini-2.5-flash-lite"}',
                                           encoding="utf-8")
     assert load_settings(tmp_path).gemini_model == "gemini-2.5-flash-lite"

@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from conftest import ROOT
-from pipeline.evidence import push_store as ps
+from bild_service.evidence import push_store as ps
 from test_evidence import B1, B2, ev, run_all  # noqa: F401  (ev is a fixture)
 
 
@@ -105,13 +105,13 @@ def test_only_newest_version_per_image(evx):
 
 def test_guards(evx, monkeypatch):
     s, conn = evx
-    with pytest.raises(ps.StoreError, match="refused the token"):
+    with pytest.raises(ps.StoreError, match="Token abgelehnt"):
         ps.push(conn, s, client=client(FakeStore(status=401)))
     s.feature_store_allow_http = False
     with pytest.raises(ps.StoreError, match="http"):
         ps.push(conn, s)
     s.feature_store_url = "https://user:pw@store.test"
-    with pytest.raises(ps.StoreError, match="password"):
+    with pytest.raises(ps.StoreError, match="Passwort"):
         ps.push(conn, s)
     s.feature_store_url = ""
     with pytest.raises(ps.StoreError, match="feature_store_url"):
@@ -129,7 +129,7 @@ def test_transport_errors_retry_then_explain(evx):
     def down(request):
         n["calls"] += 1
         raise httpx.ConnectError("refused")
-    with pytest.raises(ps.StoreError, match="not reachable"):
+    with pytest.raises(ps.StoreError, match="nicht erreichbar"):
         ps.push(conn, s, client=client(down), sleep=lambda x: None)
     assert n["calls"] == 4
 
@@ -151,10 +151,9 @@ def test_end_to_end_with_real_store(evx):
     import psycopg
     from fastapi.testclient import TestClient
     from psycopg.rows import dict_row
-    sys.path.insert(0, str(ROOT / "services" / "featurestore"))
-    from featurestore.api import create_app
-    from featurestore.auth import create_token
-    from featurestore.config import Config
+    from api_service.featurestore.api import create_app
+    from api_service.featurestore.auth import create_token
+    from api_service.featurestore.config import Config
     s, conn = evx
     with psycopg.connect(URL, autocommit=True) as pg:
         pg.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public;")
@@ -177,16 +176,16 @@ def test_end_to_end_with_real_store(evx):
 
 # ------------------------------------------------------------------------------- push as the last step of extract-all
 def test_extract_all_push_stage_is_off_by_default(ev):
-    from pipeline.evidence.ocr import FakeEngine
-    from pipeline.evidence.runner import run_extraction
+    from bild_service.evidence.ocr import FakeEngine
+    from bild_service.evidence.runner import run_extraction
     s, conn = ev
     r = run_extraction(conn, s, None, ocr_engine=FakeEngine())
-    assert r["status"] == "completed" and "off" in r["push"]["skipped"]
+    assert r["status"] == "completed" and "aus" in r["push"]["skipped"]
 
 
 def test_extract_all_pushes_new_facts_automatically(ev, monkeypatch):
-    from pipeline.evidence.ocr import FakeEngine
-    from pipeline.evidence.runner import run_extraction
+    from bild_service.evidence.ocr import FakeEngine
+    from bild_service.evidence.runner import run_extraction
     s, conn = ev
     s.feature_store_url, s.feature_store_allow_http, s.feature_store_auto_push = "http://store.test:8000", True, True
     monkeypatch.setenv(ps.TOKEN_ENV, "fs_testtoken")
@@ -199,8 +198,8 @@ def test_extract_all_pushes_new_facts_automatically(ev, monkeypatch):
 
 
 def test_store_down_does_not_fail_the_extraction(ev, monkeypatch):
-    from pipeline.evidence.ocr import FakeEngine
-    from pipeline.evidence.runner import run_extraction
+    from bild_service.evidence.ocr import FakeEngine
+    from bild_service.evidence.runner import run_extraction
     s, conn = ev
     s.feature_store_url, s.feature_store_allow_http, s.feature_store_auto_push = "http://store.test:8000", True, True
     monkeypatch.setenv(ps.TOKEN_ENV, "fs_testtoken")
@@ -209,7 +208,7 @@ def test_store_down_does_not_fail_the_extraction(ev, monkeypatch):
     def down(request):
         raise httpx.ConnectError("refused")
     r = run_extraction(conn, s, None, ocr_engine=FakeEngine(), store_client=client(down))
-    assert r["status"] == "completed" and r["push"]["pushed"] is False and "not reachable" in r["push"]["error"]
+    assert r["status"] == "completed" and r["push"]["pushed"] is False and "nicht erreichbar" in r["push"]["error"]
     queued = ps.push(conn, s, dry_run=True)["facts_to_send"]
     assert queued > 0                                                  # still queued for the next run
     r = run_extraction(conn, s, ["push"], store_client=client(FakeStore()))
@@ -217,7 +216,7 @@ def test_store_down_does_not_fail_the_extraction(ev, monkeypatch):
 
 
 def test_explicit_push_stage_runs_even_when_auto_push_is_off(evx):
-    from pipeline.evidence.runner import run_extraction
+    from bild_service.evidence.runner import run_extraction
     s, conn = evx
     assert s.feature_store_auto_push is False
     r = run_extraction(conn, s, ["push"], store_client=client(FakeStore()))
@@ -238,7 +237,7 @@ def test_url_override_and_local_http(evx):
 def test_token_with_line_break_is_explained(evx, monkeypatch):
     s, conn = evx
     monkeypatch.setenv(ps.TOKEN_ENV, "fs_abc\nfs_def")
-    with pytest.raises(ps.StoreError, match="line breaks"):
+    with pytest.raises(ps.StoreError, match="Zeilenumbrüche"):
         ps.push(conn, s, client=client(FakeStore()))
 
 

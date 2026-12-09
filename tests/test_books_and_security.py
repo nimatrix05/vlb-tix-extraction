@@ -3,10 +3,10 @@ import time
 import pytest
 
 from conftest import ISBN_A, ISBN_B, write
-from pipeline.books import import_books
-from pipeline.isbn import is_valid_isbn13, isbn10_to_13, make_isbn13, to_isbn13
-from pipeline.security import UnsafeURLError, check_url, contained_path
-from pipeline.util import csv_safe, read_csv_rows
+from bild_service.books import import_books
+from bild_service.isbn import is_valid_isbn13, isbn10_to_13, make_isbn13, to_isbn13
+from bild_service.security import UnsafeURLError, check_url, contained_path
+from bild_service.util import csv_safe, read_csv_rows
 
 
 # ---------------------------------------------------------------- ISBN

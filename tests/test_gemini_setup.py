@@ -11,8 +11,8 @@ import pytest
 from test_evidence import B1, FakeGemini, ev, run_all  # noqa: F401  (fixture)
 
 pytest.importorskip("google.genai")
-from pipeline.evidence import gemini_observe as go  # noqa: E402
-from pipeline.gemini_extract import GeminiError  # noqa: E402
+from bild_service.evidence import gemini_observe as go  # noqa: E402
+from bild_service.gemini_extract import GeminiError  # noqa: E402
 
 SECRET = "AIza-test-secret-value-1234567890"
 
@@ -105,7 +105,7 @@ class EmptyGemini(FakeGemini):
 
 def test_prompt_rules_and_no_findings_marker(ev):
     s, conn = ev
-    from pipeline.evidence.observations import load_lexicon
+    from bild_service.evidence.observations import load_lexicon
     guide = go.attribute_guide(load_lexicon(s))
     assert "ONLY if the words Spitzentitel" in guide and "radio_podcast" in guide and "other_sales_hint" in guide
     run_all(s, conn, ["captures", "hashes", "ocr", "similarity", "filter", "observe"])
@@ -133,7 +133,7 @@ def test_estimate_uses_measured_average(ev):
 def test_empfehlungstitel_is_a_priority_label(project):
     import shutil
     from conftest import ROOT
-    from pipeline.evidence.observations import load_lexicon
+    from bild_service.evidence.observations import load_lexicon
     s, _ = project
     shutil.copytree(ROOT / "config", s.root / "config", dirs_exist_ok=True)
     lex = load_lexicon(s)
@@ -142,8 +142,8 @@ def test_empfehlungstitel_is_a_priority_label(project):
 
 
 def test_stop_file_pauses_gemini_and_rows_get_context(ev):
-    from pipeline.evidence.observations import fill_image_context
-    from pipeline.evidence.runner import run_extraction, stop_file
+    from bild_service.evidence.observations import fill_image_context
+    from bild_service.evidence.runner import run_extraction, stop_file
     s, conn = ev
     run_all(s, conn, ["captures", "hashes", "ocr", "similarity", "filter", "observe"])
     s.gemini_mode, s.gemini_enabled, s.gemini_permission_reference, s.gemini_min_interval_s = \

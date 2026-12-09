@@ -13,17 +13,17 @@ import pytest
 from PIL import Image, ImageDraw
 
 from conftest import ROOT, write
-from pipeline.books import import_books
-from pipeline.evidence import captures as cap
-from pipeline.evidence import features as feat
-from pipeline.evidence import observations as obs
-from pipeline.evidence.colleague import conflicts, import_observations
-from pipeline.evidence.export import export_novi, export_text_and_observations
-from pipeline.evidence.ocr import FakeEngine, run_ocr
-from pipeline.evidence.relevance import decide_all
-from pipeline.evidence.runner import extraction_status, run_extraction, stop_file
-from pipeline.evidence.similarity import compute_hashes, find_similar
-from pipeline.isbn import make_isbn13
+from bild_service.books import import_books
+from bild_service.evidence import captures as cap
+from bild_service.evidence import features as feat
+from bild_service.evidence import observations as obs
+from bild_service.evidence.colleague import conflicts, import_observations
+from bild_service.evidence.export import export_novi, export_text_and_observations
+from bild_service.evidence.ocr import FakeEngine, run_ocr
+from bild_service.evidence.relevance import decide_all
+from bild_service.evidence.runner import extraction_status, run_extraction, stop_file
+from bild_service.evidence.similarity import compute_hashes, find_similar
+from bild_service.isbn import make_isbn13
 
 B1, B2, B3 = make_isbn13("978399991000"), make_isbn13("978399991001"), make_isbn13("978399991002")
 
@@ -222,12 +222,12 @@ def test_registry_validation_and_versioning(ev):
     d.mkdir()
     (d / "f.yaml").write_text("- name: xx\n  label: X\n  type: boolean\n  version: '1'\n  rule: {op: observation_exists}\n",
                               encoding="utf-8")
-    with pytest.raises(ValueError, match="needs 'attribute'"):
+    with pytest.raises(ValueError, match="braucht 'attribute'"):
         feat.load_definitions(s)
     (d / "f.yaml").write_text(FEATURES, encoding="utf-8")
     assert [x.name for x in feat.load_definitions(s, conn)][:3] == ["channels", "has_label", "level"]
     (d / "f.yaml").write_text(FEATURES.replace("label: Level\n", "label: Level (new wording)\n"), encoding="utf-8")
-    with pytest.raises(ValueError, match="raise its version"):
+    with pytest.raises(ValueError, match="Version erhöhen"):
         feat.load_definitions(s, conn)
 
 
@@ -301,20 +301,20 @@ class FakeGemini:
 
 def test_gemini_off_by_default_and_ambiguous_only(ev):
     pytest.importorskip("google.genai")
-    from pipeline.evidence.gemini_observe import run_gemini, select_images
-    from pipeline.gemini_extract import GeminiError
+    from bild_service.evidence.gemini_observe import run_gemini, select_images
+    from bild_service.gemini_extract import GeminiError
     s, conn = ev
     run_all(s, conn, ["captures", "hashes", "ocr", "similarity", "filter", "observe"])
     g = FakeGemini()
     assert run_gemini(conn, s, "r1", client=g)["mode"] == "off" and g.calls == 0
     s.gemini_mode = "ambiguous_only"
-    with pytest.raises(GeminiError, match="disabled"):
+    with pytest.raises(GeminiError, match="ausgeschaltet"):
         run_gemini(conn, s, "r1", client=g)
     s.gemini_enabled, s.gemini_permission_reference, s.gemini_min_interval_s = True, "IT/legal test", 0
     sel = select_images(conn, s, "ambiguous_only")
     keys = {(x["isbn13"], x["image_id"]) for x in sel}
     assert (B1, "img_001") in keys and (B1, "img_002") not in keys and (B3, "img_001") not in keys   # archive/reuse
-    assert run_gemini(conn, s, "r1", client=g, confirm=lambda q: False)["stopped"].startswith("not confirmed")
+    assert run_gemini(conn, s, "r1", client=g, confirm=lambda q: False)["stopped"].startswith("nicht bestätigt")
     r = run_gemini(conn, s, "r1", client=g, gemini_confirmed=True, sleep=lambda x: None)
     assert r["sent"] == len(sel) == g.calls and r["cost_usd"] > 0
     o = conn.execute("SELECT reference_level, applies_to_current_book FROM observations WHERE extraction_method='gemini' "
@@ -326,7 +326,7 @@ def test_gemini_off_by_default_and_ambiguous_only(ev):
 
 def test_gemini_budget_stops_sending(ev):
     pytest.importorskip("google.genai")
-    from pipeline.evidence.gemini_observe import run_gemini
+    from bild_service.evidence.gemini_observe import run_gemini
     s, conn = ev
     run_all(s, conn, ["captures", "hashes", "ocr", "similarity", "filter", "observe"])
     s.gemini_mode, s.gemini_enabled, s.gemini_permission_reference = "all_relevant", True, "IT/legal test"
@@ -358,7 +358,7 @@ def test_runner_pause_and_resume(ev):
 
 
 def test_cli_extract_all_with_fake_ocr(ev):
-    from pipeline.cli import main
+    from bild_service.cli import main
     s, conn = ev
     cfg = json.loads((s.root / "config.json").read_text())
     (s.root / "config.json").write_text(json.dumps(cfg | {"ocr_engine": "fake", "ocr_fallback": ""}))
@@ -374,11 +374,11 @@ def test_streamlit_app_smoke(ev, monkeypatch):
     monkeypatch.setenv("NOVI_ROOT", str(s.root))
     at = AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=60).run()
     assert not at.exception
-    assert any(m.label == "Distinct images" for m in at.metric)
+    assert any(m.label == "Verschiedene Bilder" for m in at.metric)
 
 
 def test_gemini_queue_lists_flagged_images_without_sending(ev):
-    from pipeline.evidence.gemini_observe import export_queue
+    from bild_service.evidence.gemini_observe import export_queue
     s, conn = ev
     r = run_all(s, conn)                                   # Gemini off: nothing sent, queue written by export
     q = r["export"]["gemini_queue"]
@@ -392,7 +392,7 @@ def test_gemini_queue_lists_flagged_images_without_sending(ev):
 
 
 def test_author_photo_with_only_name_and_credit_is_not_sent():
-    from pipeline.evidence.relevance import content_words
+    from bild_service.evidence.relevance import content_words
     assert content_words("Romy Folck @ Kerstin Petermann", "Fölck, Romy") == 0
     assert content_words("Sarah Sprinz  Sarah Sprinz", "Sprinz, Sarah") == 0
     assert content_words("Asal Dardan Sarah Berger", "Someone, Else") == 0

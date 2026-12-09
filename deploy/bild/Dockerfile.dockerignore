@@ -1,0 +1,14 @@
+# Build context is the repository root: send only what the image needs (no data, images, venv, config.json, profile).
+*
+!pyproject.toml
+!src/bild_service/**
+!src/api_service/**
+!config/**
+!prompts/**
+!features/**
+!docs/schema/**
+!deploy/bild/config.example.json
+!deploy/bild/entrypoint.sh
+!deploy/bild/constraints.txt
+**/__pycache__
+**/*.pyc

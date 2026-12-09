@@ -1,0 +1,41 @@
+# Examples only (sub-folder is not loaded). Copy one to features/ and adapt it when you decide a feature.
+- name: example_has_priority_label
+  label: Publisher priority label printed on a banner or campaign sheet
+  type: boolean
+  version: "1"
+  rule: {op: observation_exists, attribute: publisher_priority_label, values: [spitzentitel, schwerpunkttitel]}
+  negative_requires: {sections_read: [Bühne, Marketing]}
+
+- name: example_priority_level
+  label: Priority level
+  type: category
+  version: "1"
+  values: [spitzentitel, schwerpunkttitel, keine]
+  rule: {op: first_value, attribute: publisher_priority_label, priority: [spitzentitel, schwerpunkttitel],
+         default_if_none: keine}
+  negative_requires: {sections_read: [Bühne, Marketing]}
+
+- name: example_channel_count
+  label: Number of distinct advertising channel groups
+  type: integer
+  version: "1"
+  rule:
+    op: count_distinct
+    attribute: advertising_channel
+    groups:
+      paid_social_online: [paid_social_online]
+      influencer: [influencer]
+      print: [print]
+      out_of_home: [out_of_home]
+      radio_podcast: [radio_podcast]
+      reader_platform: [reader_platform]
+      newsletter: [newsletter]
+  negative_requires: {sections_read: [Marketing, Bühne]}
+
+- name: example_author_bestseller
+  label: Author had an earlier bestseller (not this book)
+  type: boolean
+  version: "1"
+  rule: {op: observation_exists, attribute: bestseller_claim, reference_levels: [author, earlier_book],
+         exclude_ambiguous: true}
+  negative_requires: {sections_read: [Bühne, Marketing, Cover]}

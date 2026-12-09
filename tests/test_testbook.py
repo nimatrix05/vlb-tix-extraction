@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import ROOT
-from pipeline.evidence import testbook as tb
-from pipeline.evidence.ocr import FakeEngine
-from pipeline.isbn import make_isbn13
-from pipeline.sources import vlbtix_playwright as vp
+from bild_service.evidence import testbook as tb
+from bild_service.evidence.ocr import FakeEngine
+from bild_service.isbn import make_isbn13
+from bild_service.sources import vlbtix_playwright as vp
 from test_evidence import add_image
 
 E1, E2 = make_isbn13("978399992000"), make_isbn13("978399992001")
@@ -92,9 +92,9 @@ def test_whole_workflow_in_test_folder(tproj):
     assert wb.sheetnames == ["Summary", "Steps", "Images", "OCR_Text", "OCR_Findings", "Gemini_Answers",
                              "Open_Questions", "Features"]
     steps = [row[0] for row in wb["Steps"].iter_rows(min_row=2, values_only=True)]
-    assert steps[:3] == ["1 Title search", "2 Pick", "3 VLB-TIX page + images"] and "4 gemini" in steps
+    assert steps[:3] == ["1 Titelsuche", "2 Auswahl", "3 VLB-TIX-Seite + Bilder"] and "4 gemini" in steps
     imgs = {row[0]: row for row in wb["Images"].iter_rows(min_row=2, values_only=True)}
-    assert imgs["img_002"][11] == "yes"
+    assert imgs["img_002"][11] == "ja"
     ocr_text = {row[0]: row[2] for row in wb["OCR_Text"].iter_rows(min_row=2, values_only=True)}
     assert "SPITZENTITEL" in ocr_text["img_002"]
     gem = [row for row in wb["Gemini_Answers"].iter_rows(min_row=2, values_only=True)]
@@ -134,11 +134,11 @@ def test_no_hits_cancel_and_bad_input(tproj):
     s, conn = tproj
     assert tb.run_test_book(conn, s, query="xyz", searcher=lambda st, q: [])["status"] == "no_hits"
     assert tb.run_test_book(conn, s, query="Test", searcher=lambda st, q: HITS, ask=lambda q: "q")["status"] == "cancelled"
-    with pytest.raises(ValueError, match="only 2"):
+    with pytest.raises(ValueError, match="nur 2"):
         tb.run_test_book(conn, s, query="Test", searcher=lambda st, q: HITS, pick=5)
-    with pytest.raises(ValueError, match="title"):
+    with pytest.raises(ValueError, match="Buchtitel"):
         tb.run_test_book(conn, s)
-    with pytest.raises(ValueError, match="valid"):
+    with pytest.raises(ValueError, match="gültige"):
         tb.run_test_book(conn, s, isbn="12345")
     assert not (s.root / "data" / "test_runs").exists()            # nothing created before a book is chosen
 
@@ -209,7 +209,7 @@ def test_search_titles_falls_back_to_backlist(tproj, monkeypatch):
 
 def test_search_needs_permission(tproj):
     s, _ = tproj
-    with pytest.raises(RuntimeError, match="disabled"):
+    with pytest.raises(RuntimeError, match="ausgeschaltet"):
         vp.search_products(s, "Titel")
 
 
@@ -266,4 +266,4 @@ def test_search_hit_real_vlbtix_cards():
     assert (p["title"], p["publisher"], p["form"], p["badges"]) == \
         ("Backliste zu Sebastian Fitzek, Der Nachbar (TB)", "Droemer Knaur", "Aktionspaket", ["Aktion"])
     shown = tb.format_hits([a, t, p])
-    assert "[Marketing] | [Bestseller]" in shown and "best for testing" in shown and "Hörbuch" in shown
+    assert "[Marketing] | [Bestseller]" in shown and "am besten zum Testen" in shown and "Hörbuch" in shown
