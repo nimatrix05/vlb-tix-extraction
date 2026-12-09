@@ -515,7 +515,23 @@ def is_series_line(text: str | None) -> bool:
 # Case-sensitive: a title such as 'Von Mäusen und Menschen' is not a credits line.
 _ROLES = r"(?:übersetzt|illustriert|herausgegeben|hrsg\.|bearbeitet|gelesen|gesprochen|erzählt|kommentiert|mit Illustrationen|mit Fotos|mit Bildern|aus dem \S+ (?:übersetzt|übertragen))"
 _CREDITS_LINE = re.compile(rf"^(?:von|{_ROLES} von)\s+\S")
-_ROLE_PART = re.compile(rf"^{_ROLES} von\s")
+# a further part of a credits line names another role when the word before 'von' is lowercase ('übersetzt von',
+# 'sonstige bearbeitung von') or a role noun ('Vorwort von', 'Beiträge von', 'Covergestaltung von'); otherwise it is a
+# co-author whose name contains 'von' ('Stefan von der Lahr', 'Imke von Nathusius') and stays an author.
+_ROLE_NOUN = re.compile(r"^(?:Vorwort|Nachwort|Geleitwort|Illustrationen|Illustration|Fotos|Bilder|Bildern|Beiträge|"
+                        r"Beiträgen|Texte|Texten|Zeichnungen|Karten|Mitarbeit|Herausgeber|Herausgeberin|Kommentar|"
+                        r"Kommentaren|Anmerkungen|Lektorat|Musik|Regie|Sprecher|Sprecherin|Interview|Interviews|Rezepte|"
+                        r"Rezepten|Redaktion|Konzeption|Adaption|\w*ung|\w*grafien?|\w*graphien?)$")
+
+
+def _role_part(part: str) -> bool:
+    if part.startswith("von "):
+        return False
+    m = re.search(r"(\S+)\s+von\s", part + " ")
+    if not m:
+        return False
+    word = m.group(1).strip(".,:;")
+    return word[:1].islower() or bool(_ROLE_NOUN.match(word))
 
 
 def is_credits_line(text: str | None) -> bool:
@@ -526,14 +542,14 @@ def is_credits_line(text: str | None) -> bool:
 def author_from_credits(line: str | None) -> str | None:
     """The author(s) in a credits line: the part starting with 'von ' plus names that follow it without a role.
     'von A, übersetzt von B' -> 'A';  'übersetzt von B, illustriert von C, von A' -> 'A';  'von A, B' -> 'A, B';
-    'übersetzt von B' (no author named) -> None."""
+    'von A, Stefan von der Lahr' -> 'A, Stefan von der Lahr';  'übersetzt von B' (no author named) -> None."""
     names: list[str] = []
     collecting = False
     for part in (x.strip() for x in (line or "").strip().split(",")):
         if part.startswith("von "):
             names.append(part[4:].strip())
             collecting = True
-        elif collecting and part and not _ROLE_PART.match(part) and " von " not in f" {part} ":
+        elif collecting and part and not _role_part(part):
             names.append(part)
         else:
             collecting = False

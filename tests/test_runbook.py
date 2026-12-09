@@ -487,7 +487,17 @@ def test_credits_line_starting_with_a_role_is_the_author_line_never_the_publishe
     assert vp.parse_product_card(two, "x")["publisher"] == "Testverlag"
     for line, author in (("von Marc Raabe", "Marc Raabe"), ("von A, übersetzt von B", "A"), ("von A, B", "A, B"),
                          ("übersetzt von B, illustriert von C, von A", "A"), ("herausgegeben von H", None),
-                         ("von Sebastian Fitzek, gelesen von Simon Jäger", "Sebastian Fitzek")):
+                         ("von Sebastian Fitzek, gelesen von Simon Jäger", "Sebastian Fitzek"),
+                         # co-authors whose names contain 'von' stay (seen on stored cards 09.12.2026)
+                         ("von Michael Sommer, Stefan von der Lahr", "Michael Sommer, Stefan von der Lahr"),
+                         ("von Kristin Joél, Imke von Nathusius, Dagmar Bergk", "Kristin Joél, Imke von Nathusius, Dagmar Bergk"),
+                         ("von Benjamin von Stuckrad-Barre", "Benjamin von Stuckrad-Barre"),
+                         # other roles go
+                         ("von Wim Hof, Vorwort von Elissa Epel", "Wim Hof"),
+                         ("von Katja Brandis, Covergestaltung von Alexander Kopainski", "Katja Brandis"),
+                         ("von Andreas Reckwitz, Hartmut Rosa, Beiträge von Martin Bauer", "Andreas Reckwitz, Hartmut Rosa"),
+                         ("von Paul McCartney, sonstige bearbeitung von Jill Lepore", "Paul McCartney"),
+                         ("von A, aus dem Englischen übersetzt von B", "A")):
         assert vp.is_credits_line(line) and vp.author_from_credits(line) == author, line
     for line in ("Von Mäusen und Menschen", "Testverlag", "Rowohlt Hardcover", "vonderau verlag", ""):
         assert not vp.is_credits_line(line), line
