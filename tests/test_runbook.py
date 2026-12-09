@@ -465,6 +465,34 @@ def test_series_line_is_never_the_publisher():
         assert not vp.is_series_line(line), line
 
 
+CREDITS_CARD = """Position 1
+Neuauflage
+Das große Buch vom Angeln
+übersetzt von Angelika Kutsch, illustriert von Sven Nordqvist, von Casper Verner-Carlsson
+Testverlag
+HardcoverText96 Seiten
+EUR 20,00
+ET: 15.01.2026
+978-3-7512-0799-7
+ Lieferbar"""
+
+
+def test_credits_line_starting_with_a_role_is_the_author_line_never_the_publisher():
+    h = vp.search_hit({"ean": "9783751207997", "text": CREDITS_CARD})          # card seen 09.12.2026
+    assert (h["title"], h["author"], h["publisher"], h["badges"], h["form"]) == (
+        "Das große Buch vom Angeln", "Casper Verner-Carlsson", "Testverlag", ["Neuauflage"], "Hardcover")
+    c = vp.parse_product_card(CREDITS_CARD, "x")                               # related-product cards too
+    assert (c["author"], c["publisher"]) == ("Casper Verner-Carlsson", "Testverlag")
+    two = CREDITS_CARD.replace("Testverlag", "gelesen von Simon Jäger\nTestverlag")   # a second credits line
+    assert vp.parse_product_card(two, "x")["publisher"] == "Testverlag"
+    for line, author in (("von Marc Raabe", "Marc Raabe"), ("von A, übersetzt von B", "A"), ("von A, B", "A, B"),
+                         ("übersetzt von B, illustriert von C, von A", "A"), ("herausgegeben von H", None),
+                         ("von Sebastian Fitzek, gelesen von Simon Jäger", "Sebastian Fitzek")):
+        assert vp.is_credits_line(line) and vp.author_from_credits(line) == author, line
+    for line in ("Von Mäusen und Menschen", "Testverlag", "Rowohlt Hardcover", "vonderau verlag", ""):
+        assert not vp.is_credits_line(line), line
+
+
 def test_wrong_title_and_series_publisher_stored_earlier_are_repaired(rproj):
     s, conn = rproj
     conn.execute("INSERT INTO books(book_id, isbn13, asin, title, publisher, status, created_at, updated_at) "
@@ -477,6 +505,14 @@ def test_wrong_title_and_series_publisher_stored_earlier_are_repaired(rproj):
     rb.ensure_book(conn, E, A, {"title": "Anderer Titel", "publisher": "Art Mayer-Serie · Band 4"})
     assert tuple(conn.execute("SELECT title, publisher FROM books WHERE isbn13=?", (E,)).fetchone()) == (
         "Testtitel", "Ullstein")                                      # good values are never overwritten
+    # a credits line stored as publisher (container run 09.12.2026), author missing: both repaired on the next run
+    conn.execute("UPDATE books SET publisher=?, author=NULL WHERE isbn13=?",
+                 ("übersetzt von Angelika Kutsch, illustriert von Sven Nordqvist, von Casper Verner-Carlsson", E))
+    _, notes = rb.ensure_book(conn, E, A, {"author": "Casper Verner-Carlsson", "publisher": "Testverlag"})
+    assert tuple(conn.execute("SELECT author, publisher FROM books WHERE isbn13=?", (E,)).fetchone()) == (
+        "Casper Verner-Carlsson", "Testverlag") and any("Mitwirkendenzeile" in n for n in notes)
+    rb.ensure_book(conn, E, A, {"publisher": "illustriert von X"})                # never stored as publisher
+    assert conn.execute("SELECT publisher FROM books WHERE isbn13=?", (E,)).fetchone()[0] == "Testverlag"
 
 
 def test_run_book_saves_badge_as_fact_and_repairs_badge_title(rproj):

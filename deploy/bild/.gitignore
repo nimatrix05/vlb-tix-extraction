@@ -3,3 +3,4 @@ bild-home/
 # run answers saved with curl (book data) - keep them out of git
 run.json
 docker_run.json
+final_*.json

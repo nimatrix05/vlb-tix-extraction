@@ -150,7 +150,7 @@ def test_delivery_puts_back_what_the_service_reads_per_entry_and_changes_no_valu
     kx.export_katalog(conn, s, isbns=[B1], out_dir=str(tmp_path / "k"), archive=False)
     doc = json.loads((tmp_path / "k" / "produkte" / f"{B1}.json").read_text(encoding="utf-8"))
     p = dbs.to_delivery(doc)
-    assert "export" not in p and p["product"]["ean"] == p["product"]["isbn13"] == B1
+    assert "export" not in p and "schema_version" not in p and p["product"]["ean"] == p["product"]["isbn13"] == B1
     assert dbs.precheck(p) == ([], [])
     rows = {r["obs_key"]: r for r in kx.restore_observations(doc)}
     es = entries(p)

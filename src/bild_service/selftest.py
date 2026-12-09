@@ -347,6 +347,10 @@ def check_api(settings: Settings, rep: Report, base: str, require: bool, client=
             same = r.status_code == 200 and r.json().get("status") == st
         except ValueError:
             same = False
+        if not same and r.status_code == 404 and not in_container():
+            rep.add("WARN", f"API kennt den letzten Lauf {rid} dieses Rechners nicht (HTTP 404) - läuft auf diesem Port "
+                    "eine andere Installation, z. B. der Container mit eigenem bild-home? Dann ist das normal")
+            return
         rep.add("PASS" if same else "FAIL", f"API liefert den letzten Lauf {rid} ({st}): HTTP {r.status_code}"
                 + (" - Läufe überstehen einen Neustart" if same else ""))
     finally:

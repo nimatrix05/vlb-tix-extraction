@@ -152,6 +152,7 @@ def to_delivery(doc: dict) -> dict:
     rows = iter(kx.restore_observations(doc))
     p = copy.deepcopy(doc)
     p.pop("export", None)                            # the export time would make each resend look like new data
+    p.pop("schema_version", None)                    # travels as payload_version in the envelope
     product = p["product"]
     product.setdefault("ean", product["isbn13"])     # a book's EAN-13 is its ISBN-13 (same digits)
     for src in p["sources"]:

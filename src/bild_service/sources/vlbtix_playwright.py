@@ -292,21 +292,19 @@ def parse_product_card(text: str, isbn: str | None) -> dict:
             if m:
                 return m.group(1).strip()
         return None
-    von_at = next((i for i, l in enumerate(lines) if l.startswith("von ")), None)
+    von_at = next((i for i, l in enumerate(lines) if is_credits_line(l)), None)
     head = lines[:von_at] if von_at is not None else lines    # the title comes before 'von <author>'
     title = next((l for l in head if not l.lower().startswith(_SKIP_LINES) and not re.search(r"\d{3}-\d", l)
-                  and not l.startswith(("von ", "EUR", "ET:"))), None)
-    author = first(r"^von\s+(.+)$")
-    if author:  # 'Robert Rath, übersetzt von Birgit Hausmayer' -> 'Robert Rath'
-        author = re.split(r",?\s*(?:übersetzt|herausgegeben|illustriert) von\s", author)[0].strip()
+                  and not is_credits_line(l) and not l.startswith(("EUR", "ET:"))), None)
+    # 'von Robert Rath, übersetzt von Birgit Hausmayer' -> 'Robert Rath'; a line starting with another role too
+    author = author_from_credits(lines[von_at]) if von_at is not None else None
     avail = next((l for l in lines if any(w in l.lower() for w in _AVAIL_WORDS)), None)
     price = first(r"EUR\s*([\d.]+,\d{2}|[\d.]+)")
     fmt = first(r"^((?:Paperback|Hardcover|Taschenbuch|Softcover|E-Book|Hörbuch|Gebunden|Kartoniert)\S*.*)$")
     publisher = None
-    von = [i for i, l in enumerate(lines) if l.startswith("von ")]
-    nxt_at = von[0] + 1 if von else None
-    if nxt_at is not None and nxt_at < len(lines) and is_series_line(lines[nxt_at]):
-        nxt_at += 1                                       # 'Art Mayer-Serie · Band 3' comes before the publisher
+    nxt_at = von_at + 1 if von_at is not None else None
+    while nxt_at is not None and nxt_at < len(lines) and (is_series_line(lines[nxt_at]) or is_credits_line(lines[nxt_at])):
+        nxt_at += 1                     # 'Art Mayer-Serie · Band 3' or a second credits line come before the publisher
     if nxt_at is not None and nxt_at < len(lines):
         nxt = lines[nxt_at]
         if not nxt.startswith(("EUR", "ET:", "übersetzt")) and nxt != fmt and not re.search(r"\d{3}-\d", nxt):
@@ -510,6 +508,36 @@ def is_card_badge(text: str | None, extra=()) -> bool:
 def is_series_line(text: str | None) -> bool:
     """True for the series line of a card ('Art Mayer-Serie · Band 4'), which is never the publisher."""
     return bool(text) and bool(_SERIES_LINE.match(text.strip()))
+
+
+# the credits line of a card: 'von Marc Raabe', 'von A, übersetzt von B' and also lines that start with another role:
+# 'übersetzt von Angelika Kutsch, illustriert von Sven Nordqvist, von Casper Verner-Carlsson' (seen 09.12.2026).
+# Case-sensitive: a title such as 'Von Mäusen und Menschen' is not a credits line.
+_ROLES = r"(?:übersetzt|illustriert|herausgegeben|hrsg\.|bearbeitet|gelesen|gesprochen|erzählt|kommentiert|mit Illustrationen|mit Fotos|mit Bildern|aus dem \S+ (?:übersetzt|übertragen))"
+_CREDITS_LINE = re.compile(rf"^(?:von|{_ROLES} von)\s+\S")
+_ROLE_PART = re.compile(rf"^{_ROLES} von\s")
+
+
+def is_credits_line(text: str | None) -> bool:
+    """True for the line naming author, translator, illustrator ... of a card - never the title or the publisher."""
+    return bool(text) and bool(_CREDITS_LINE.match(text.strip()))
+
+
+def author_from_credits(line: str | None) -> str | None:
+    """The author(s) in a credits line: the part starting with 'von ' plus names that follow it without a role.
+    'von A, übersetzt von B' -> 'A';  'übersetzt von B, illustriert von C, von A' -> 'A';  'von A, B' -> 'A, B';
+    'übersetzt von B' (no author named) -> None."""
+    names: list[str] = []
+    collecting = False
+    for part in (x.strip() for x in (line or "").strip().split(",")):
+        if part.startswith("von "):
+            names.append(part[4:].strip())
+            collecting = True
+        elif collecting and part and not _ROLE_PART.match(part) and " von " not in f" {part} ":
+            names.append(part)
+        else:
+            collecting = False
+    return ", ".join(n for n in names if n) or None
 _FORMS = (("hörspiel", "Hörspiel"), ("hörbuch", "Hörbuch"), ("audio", "Audio"), ("e-book", "E-Book"),
           ("ebook", "E-Book"), ("taschenbuch", "Taschenbuch"), ("hardcover", "Hardcover"), ("gebunden", "Hardcover"),
           ("paperback", "Paperback"), ("klappenbroschur", "Paperback"), ("softcover", "Softcover"),
@@ -532,7 +560,7 @@ def search_hit(card: dict, backlist: bool = False, extra_badges=()) -> dict:
         badges.append(lines.pop(0))
     # A card shows at most title + subtitle before 'von <author>'. More lines there: the first ones are labels
     # that are not in the list yet (short, no '|'), e.g. a new publisher label - never the title.
-    von_at = next((i for i, l in enumerate(lines) if l.startswith("von ")), None)
+    von_at = next((i for i, l in enumerate(lines) if is_credits_line(l)), None)
     while von_at is not None and von_at >= 3 and len(lines[0]) <= _MAX_LABEL and "|" not in lines[0]:
         badges.append(lines.pop(0))
         von_at -= 1
@@ -544,7 +572,8 @@ def search_hit(card: dict, backlist: bool = False, extra_badges=()) -> dict:
     title = c.get("title")
     if not publisher and title in lines:      # cards without 'von' (packages): the line after the title
         nxt = lines[lines.index(title) + 1] if lines.index(title) + 1 < len(lines) else ""
-        if nxt and not re.search(r"\d{3}-\d|^EUR|^ET:|^AT:|\d+\s+Produkte?|^Notizen|^Marketing|^Werbemittel", nxt):
+        if nxt and not is_credits_line(nxt) and not is_series_line(nxt) and \
+                not re.search(r"\d{3}-\d|^EUR|^ET:|^AT:|\d+\s+Produkte?|^Notizen|^Marketing|^Werbemittel", nxt):
             publisher = nxt
     form = None
     for l in lines:   # the product-form line: 'TaschenbuchText368 Seiten', 'Audio-DiscMP3Hörbuch1 Disc8 Stunden'

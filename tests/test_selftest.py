@@ -109,6 +109,22 @@ def test_api_checks_use_harmless_requests_only(proj, monkeypatch):
     _, rep = collect()
     st.check_api(s, rep, "http://testserver", require=True, client=client)
     assert "FAIL" in statuses(rep) and "weicht" in [t for s_, t in rep.lines if s_ == "FAIL"][0]
+    # the API on the port is another installation (e.g. the container with its own bild-home): a warning on a PC,
+    # a failure inside the container
+    monkeypatch.setenv("RUN_API_TOKEN", TOKEN)
+    other = TestClient(create_app(s, registry=Registry(s), token=TOKEN))
+    run.unlink()
+    (run.parent.parent / "rb-20261209-085312-ee6bd2").mkdir()
+    (run.parent.parent / "rb-20261209-085312-ee6bd2" / "run.json").write_text('{"status": "extracted"}', "utf-8")
+    monkeypatch.setattr(st, "last_run", lambda settings: ("rb-20261208-083447-568435", "extracted"))
+    monkeypatch.delenv("BILD_CONTAINER", raising=False)
+    lines, rep = collect()
+    st.check_api(s, rep, "http://testserver", require=True, client=other)
+    assert statuses(rep)[-1] == "WARN" and "andere Installation" in lines[-1]
+    monkeypatch.setenv("BILD_CONTAINER", "1")
+    _, rep = collect()
+    st.check_api(s, rep, "http://testserver", require=True, client=other)
+    assert statuses(rep)[-1] == "FAIL"
 
 
 def test_api_not_running_is_skipped_unless_required(proj):

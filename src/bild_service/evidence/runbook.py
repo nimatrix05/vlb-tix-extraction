@@ -81,15 +81,15 @@ def ensure_book(conn: sqlite3.Connection, ean: str, asin: str | None, meta: dict
     from ..books import book_id_for
     notes: list[str] = []
     ts = now()
-    from ..sources.vlbtix_playwright import is_card_badge, is_series_line, looks_like_ui_text
+    from ..sources.vlbtix_playwright import is_card_badge, is_credits_line, is_series_line, looks_like_ui_text
 
     def page_text(t):       # link text, a card badge such as 'Werbeschwerpunkt', or a line of the account box
         return looks_like_ui_text(t) or is_card_badge(t, not_titles) or (bool(t) and t.strip() in not_titles)
     meta = {k: meta.get(k) for k in ("title", "author", "publisher", "publication_date") if meta.get(k)}
     if page_text(meta.get("title")):
         meta.pop("title")
-    if is_series_line(meta.get("publisher")):       # 'Art Mayer-Serie · Band 4' is the series, not the publisher
-        meta.pop("publisher")
+    if is_series_line(meta.get("publisher")) or is_credits_line(meta.get("publisher")):
+        meta.pop("publisher")                       # series line or 'übersetzt von ...': never the publisher
     row = conn.execute("SELECT asin, title, author, publisher, publication_date FROM books WHERE isbn13=?",
                        (ean,)).fetchone()
     if not row:
@@ -100,7 +100,7 @@ def ensure_book(conn: sqlite3.Connection, ean: str, asin: str | None, meta: dict
         conn.commit()
         return asin, ["zu Ihrer Buchliste hinzugefügt"]
     junk = page_text(row["title"])          # 'Zum Premium-Zugang' (04.12.) / company name of the account (07.12.)
-    bad_pub = is_series_line(row["publisher"])      # series line stored as publisher before 09.12.2026
+    bad_pub = is_series_line(row["publisher"]) or is_credits_line(row["publisher"])   # stored before 09.12.2026
     sets = {k: v for k, v in meta.items() if not row[k] or (k == "title" and junk) or (k == "publisher" and bad_pub)}
     if junk and "title" not in sets:
         sets["title"] = None                            # never keep page link text as a title
@@ -109,7 +109,7 @@ def ensure_book(conn: sqlite3.Connection, ean: str, asin: str | None, meta: dict
     if junk:
         notes.append(f"falschen Titel '{row['title']}' ersetzt (Text der VLB-TIX-Seite, nicht des Buchs)")
     if bad_pub:
-        notes.append(f"falschen Verlag '{row['publisher']}' ersetzt (Reihenzeile, nicht der Verlag)")
+        notes.append(f"falschen Verlag '{row['publisher']}' ersetzt (Reihen- oder Mitwirkendenzeile, nicht der Verlag)")
     if asin and not row["asin"]:
         sets["asin"] = asin
     elif asin and row["asin"] != asin:
